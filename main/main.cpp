@@ -121,6 +121,7 @@
 #include "authoring/core/authoring_host.h"
 #include "authoring/core/authoring_service.h"
 #include "authoring/daemon/authoring_daemon.h"
+#include "authoring/docgen/agent_doc_generator.h"
 #include "authoring/register_authoring_types.h"
 #endif // AUTHORING_ENABLED
 
@@ -238,6 +239,10 @@ static int converter_max_line_length = 100000;
 HashMap<Main::CLIScope, Vector<String>> forwardable_cli_arguments;
 #endif
 static bool single_threaded_scene = false;
+#ifdef AUTHORING_ENABLED
+static String generate_agent_docs_dir;
+static bool generate_agent_docs_done = false;
+#endif
 
 // Display
 
@@ -1541,6 +1546,20 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				OS::get_singleton()->print("Missing project path argument for --project, aborting.\n");
 				goto error;
 			}
+		} else if (arg == "--generate-agent-docs") {
+			audio_driver = NULL_AUDIO_DRIVER;
+			display_driver = NULL_DISPLAY_DRIVER;
+			quit_after = 1;
+			String out_dir = "docs/api";
+			if (N && !N->get().begins_with("-")) {
+				out_dir = N->get();
+				N = N->next();
+			}
+			if (out_dir.is_relative_path()) {
+				generate_agent_docs_dir = OS::get_singleton()->get_cwd().path_join(out_dir).simplify_path();
+			} else {
+				generate_agent_docs_dir = out_dir.simplify_path();
+			}
 #endif
 		} else if (arg == "--embedded") { // Enable embedded mode.
 #ifdef MACOS_ENABLED
@@ -2420,7 +2439,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #if defined(TOOLS_ENABLED)
 		if (!editor && !project_manager) {
 #elif defined(AUTHORING_ENABLED)
-		if (!editor && !project_manager && quit_after == 0 && !(AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active())) {
+		if (!editor && !project_manager && quit_after == 0 && generate_agent_docs_dir.is_empty() && !(AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active())) {
 #endif
 			const String error_msg = "Error: Can't run project: no main scene defined in the project.\n";
 			OS::get_singleton()->print("%s", error_msg.utf8().get_data());
@@ -4490,7 +4509,7 @@ int Main::start() {
 
 	bool authoring_daemon_active = false;
 #ifdef AUTHORING_ENABLED
-	authoring_daemon_active = AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active();
+	authoring_daemon_active = (AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active()) || !generate_agent_docs_dir.is_empty();
 #endif
 
 	if (!authoring_daemon_active && script.is_empty() && game_path.is_empty()) {
@@ -5020,7 +5039,12 @@ int Main::start() {
 	GDExtensionManager::get_singleton()->startup();
 
 #ifdef AUTHORING_ENABLED
-	if (AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active()) {
+	if (!generate_agent_docs_dir.is_empty()) {
+		Error doc_err = AgentDocGenerator::generate(generate_agent_docs_dir);
+		OS::get_singleton()->set_exit_code(doc_err == OK ? EXIT_SUCCESS : EXIT_FAILURE);
+		generate_agent_docs_done = true;
+		quit_after = 1;
+	} else if (AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active()) {
 		if (!AuthoringDaemon::get_singleton()->start()) {
 			ERR_FAIL_V_MSG(EXIT_FAILURE, "Failed to start AuthoringDaemon.");
 		}
@@ -5094,6 +5118,10 @@ bool Main::iteration() {
 	iterating++;
 
 #ifdef AUTHORING_ENABLED
+	if (generate_agent_docs_done) {
+		iterating--;
+		return true;
+	}
 	if (AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active()) {
 		Engine::get_singleton()->_process_frames++;
 		AuthoringDaemon::Mode dmode = AuthoringDaemon::get_singleton()->get_mode();

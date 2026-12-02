@@ -1,10 +1,11 @@
-# Phase 3 + Phase 4 Handoff — Agent-Native Zero-GUI Godot Engine (`godot-agent`)
+# Final Project Handoff — Agent-Native Zero-GUI Godot Engine (`godot-agent`)
 
-**Status:** Phase 1, Phase 2, Phase 3 & Phase 4 Verified & Complete (`12 / 12` Parity Suite Tests Passed, `149 / 149` `extract_to_authoring_service` Matrix Coverage, `0` warnings/errors, `0` GUI symbols, `0` ObjectDB leaks)  
+**Status:** Phases 1–5 Complete & Verified — All 4 Final Acceptance Gates **PASS** (`0` GUI symbols, `<1s` warm boot, `100.0%` ClassDB parity, `12/12` Parity Suite + `149/149` Matrix Coverage, Visual + Export E2E PASS, True Blind Agent-Docs Proof PASS, `0` ObjectDB leaks)  
 **Repository:** `C:\Users\nomad\.gemini\antigravity\scratch\godot-agent`  
 **Branch:** `agent-native` (`core.longpaths=true`)  
 **Upstream Commit:** `40be60ed71f431c4907e4e3f82607fd2d62f4387` (`Godot 4.8-rc`, custom build)  
-**Authoring Binary:** `bin/godot-agent.exe` (`104,830,464` B, `IMAGE_SUBSYSTEM_WINDOWS_CUI` console) + `bin/D3D12Core.dll` (`4,821,064` B)  
+**Authoring Binary:** `bin/godot-agent.exe` (`104,907,264` B, `IMAGE_SUBSYSTEM_WINDOWS_CUI` console, with `--generate-agent-docs`) + `bin/D3D12Core.dll` (`4,821,064` B)  
+**Agent Documentation:** `AGENTS.md` (`60` lines `<= 150`), `docs/INDEX.md` (`68` lines `<= 150`), `40` total doc files (`0` GUI click-path hits, `206/206` live schema-validated examples)  
 **Canonical Parity Matrix:** `.agents/parity_matrix.json` (1,976,618 bytes; **100.0% / 149 of 149** `extract_to_authoring_service` items mapped & passing)  
 **Runtime ClassDB Parity:** `.agents/upstream_runtime_classdb.json` (1,000 classes) vs `.agents/authoring_runtime_classdb.json` (1,047 classes, **100.0% parity**)  
 **Temporary Staging Donors:** `.agents/staging/` removed cleanly after all services compiled & passed verification.
@@ -467,8 +468,31 @@ All 14 native C++ `AuthoringService` implementations (**117** schema-documented 
 
 ---
 
-## 9. Phase 5 Handoff Scope (End-to-End Autonomous Game Creation & Distribution Verification)
+## 9. Phase 5 Verified Results — Build-Time Agent Docs & All 4 Final Acceptance Gates
 
-With Phases 1–4 complete and verified, `godot-agent` is ready for Phase 5:
-1. **End-to-End Autonomous Agent Game Build Showcase:** Use **only** `godot-agent` daemon / CLI / MCP tools (zero GUI editor) to author a playable multi-scene 3D or 2.5D vertical slice (imported assets, baked navmesh/lighting/collision, TileMap/GridMap level, animated characters, GDScript gameplay + HUD), run closed-loop visual + physics verification via `sim.step_and_capture` (`rgb`, `depth`, `normal`, `node_id_mask`) and `debug.get_diagnostics`, fix any seeded runtime error via telemetry, and export a standalone runnable Windows executable verified end-to-end.
-2. **Documentation & Distribution Polish:** Finalize top-level `README.md` / CLI & MCP quickstart docs, verify reproducible clean packaging of `bin/godot-agent.exe` + `bin/D3D12Core.dll` + `templates/` + `tools/godot-agent-{cli,mcp}.py`, and archive final acceptance report.
+Phase 5 added build-time API doc generation (`--generate-agent-docs`), authored progressive-disclosure agent documentation (`AGENTS.md` + `docs/`), and verified all 4 Final Acceptance Gates end-to-end on the rebuilt `bin/godot-agent.exe` (`104,907,264` B).
+
+### Build-Time Agent Doc Generator & Progressive-Disclosure Docs
+- **Implementation:** `authoring/docgen/agent_doc_generator.{h,cpp}`, wired via `authoring/SCsub` and `main/main.cpp` (`bin/godot-agent.exe --headless --rendering-driver dummy --generate-agent-docs docs/api` -> `rc=0`, `stderr_bytes=0`, `0` ObjectDB leaks).
+- **Hard Line Caps & Purity Audit:**
+  - `AGENTS.md`: **`60` lines** (`<= 150` hard cap)
+  - `docs/INDEX.md`: **`68` lines** (`<= 150` hard cap)
+  - Generated `docs/api/`: `31` files (`index.json`, `templates.md`, `errors.md`, `17` `commands/*.md` covering `118` commands, `11` `classes/*.md` covering `985` `API_CORE` runtime classes)
+  - Authored docs: `9` files (`AGENTS.md`, `docs/INDEX.md`, `docs/protocol/{envelope,cli_and_mcp}.md`, `docs/workflows/{project_and_scenes,assets_and_import,geometry_tiles_and_baking,sim_capture_and_debug,export_and_packaging}.md`)
+  - **Zero GUI click-path instructions:** `0` hits across all `40` doc files; `206 / 206` JSON examples validated against live `system.schema`; `0` broken doc links.
+
+### Final Acceptance Gates Summary (4 / 4 PASS)
+
+| Gate | Harness / Runner | Exact Verified Metrics | Status |
+| :--- | :--- | :--- | :---: |
+| **Gate 1 — Zero-GUI, `<1s` Warm Boot & 100% Runtime `ClassDB` Parity** | `python tests/gates/run_all_gates.py` + `tests/gates/verify_classdb_parity.py` (`qa/gate3/all_gates_report.json`) | `llvm-nm -C --defined-only` across `67` `.a` archives (`332,966` symbols) + `bin/godot-agent.exe`: **`0`** `EditorNode::`/`InspectorDock::`/`FileSystemDock::`/`CanvasItemEditor::`/`Node3DEditor::`/`EditorThemeManager::` symbols. Warm stdio `system.ping`: **Vulkan `362.7 ms` min / `385.6 ms` avg**, **Dummy `91.6 ms` min / `92.6 ms` avg** (`ok: true`, `0` stray stdout bytes, `0` leaks). Runtime `ClassDB`: `1,000` upstream vs `1,047` authoring -> **`0`** missing classes/properties/methods/signals/constants/enums (**100.0%**). | **PASS** |
+| **Gate 2 — 100% Authoring Parity Audit** | `python tests/agent_parity/run_parity_suite.py` (invoked via `run_all_gates.py`) | **`12 / 12 PASSED, 0 FAILED`** (`4,617.1 ms`), **`149 / 149` (`100.0%`)** `extract_to_authoring_service` items in `.agents/parity_matrix.json` covered, `rc=0`, `0` ObjectDB leaks. | **PASS** |
+| **Gate 3 — Visual & Export E2E** | `python tests/gates/run_gate3_visual_export.py` (100% daemon-built, zero manual `.tscn`/`.tres`/`.import` edits) | Raw `.glb` (`beacon.glb`), `.png` (`terrain_atlas.png`, `floor_checker.png`), `.wav` (`chime.wav`) imported via `asset.scan`/`asset.import` with deterministic `uid://` (`.scn`/`.ctex`/`.sample`). Combined 2D (`TileSet` + `auto_slice_atlas` + `configure_terrains` + `paint_terrain` `40` cells) + 3D (`.glb` + `geom.mesh_create_vhacd_collisions` `6` hulls + `bake.navigation_mesh_3d` `19` polygons) + `Control` HUD + `AudioStreamPlayer`. 120 unlocked ticks (`640x480` Vulkan GPU in `111.5 ms`, `0` diagnostics): `Player.x=1.883`, `FallingCrate.y=0.565`, HUD updated live, smooth depth (`109` levels), bit-exact `node_id_mask` (`8/8` visible 3D+2D+UI nodes, `0` stray/AA pixels across `307,200` px). Exported `qa/gate3/build/gate3_game.exe` (`82,805,816` B) -> `--headless --quit-after 5` **`rc=0`** (`216.7 ms`); `0` ObjectDB leaks. | **PASS** |
+| **Gate 4 — True Blind Agent-Docs Proof** | Isolated clean-room dir `godot-agent-blind-eval/` (ONLY `bin/`, `templates/`, `tools/`, `AGENTS.md`, `docs/`, `challenge/`); zero C++ source or external doc access | **Round 1 (`blind-tester`):** Completed full 3D game, caught seeded `RUNTIME_SCRIPT_ERROR`, patched, captured RGB + `8/8` `node_id_mask`, exported `83,128,640` B `.exe` (`rc=0`), and surfaced 4 doc friction points (`script.patch` `old_text`/`new_text`, `asset.scan` before `project.export`, same-batch `.gd` note, `sim_capture_and_debug.md` legend/stack keys), which were immediately fixed in `docs/workflows/*.md`. **Round 2 (`blind-tester-2`, clean-room re-run):** **Zero command failures on first attempt**, lazily consulted only **6** doc files (`AGENTS.md` + 5 sub-docs). Caught exact seeded `RUNTIME_SCRIPT_ERROR` at `res://scripts/player_controller.gd:42` in `_apply_boost_pulse` (`locals: {speed_mult: 1.5, current_tick: 30, player_tag: "runner_01", boost_charge: 150, pulse_target: null}`). Patched via `script.patch` (`validate: true`), re-verified `0` runtime errors, `Player.position = [6.94, 0.80, 0.0]`, `boost_active = true`, `score = 25`, bit-exact `9/9` `node_id_mask` (`0` unmatched pixels), visually caught & fixed HUD backdrop padding via `read_file` + legend `bbox`, and exported `83,035,536` B standalone `blind_game.exe` -> `--headless --rendering-driver dummy --quit-after 5` **`rc=0`**. Final 2-line doc polish (`bbox` `[x,y,w,h]` & Windows PowerShell wait note) applied prior to commit. | **PASS** |
+
+### Archived Visual & QA Evidence (`qa/`)
+- **Gate 3 RGB:** `qa/gate3/frame_rgb.png` (sunlit 3D golden `.glb` arch, fallen orange crate, cyan hero capsule, 2D bottom `TileMapLayer` strip, crisp top-left `Control` HUD)
+- **Gate 3 Depth:** `qa/gate3/frame_depth.png` (linearized 3D eye-space depth buffer)
+- **Gate 3 Node-ID Mask:** `qa/gate3/node_id_mask.png` (bit-exact) & `qa/gate3/node_id_mask_viz.png` (false-color visualization)
+- **Gate 3 Reports & Export Binary:** `qa/gate3/all_gates_report.json`, `qa/gate3/gate3_report.json`, `qa/gate3/build/gate3_game.exe`
+- **Gate 4 Blind Agent Game RGB:** `qa/gate4_blind_game_rgb.png` (clean-room blind agent 3D runner with procedural sky, lit runway + directional shadows, orange capsule player, 4 colored goal pillars, and crisp HUD)

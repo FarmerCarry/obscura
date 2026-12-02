@@ -54,11 +54,12 @@ if env.authoring_build:
         env.Run(editor_builders.make_doc_header),
     )
 
-    # Native authoring core, protocol, daemon, services & registration.
+    # Native authoring core, protocol, daemon, docgen, services & registration.
     env.add_source_files(env.authoring_sources, "*.cpp")
     env.add_source_files(env.authoring_sources, "core/*.cpp")
     env.add_source_files(env.authoring_sources, "protocol/*.cpp")
     env.add_source_files(env.authoring_sources, "daemon/*.cpp")
+    env.add_source_files(env.authoring_sources, "docgen/*.cpp")
     env.add_source_files(env.authoring_sources, "services/*.cpp")
     env.add_source_files(env.authoring_sources, gen_exporters)
 

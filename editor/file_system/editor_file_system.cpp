@@ -410,8 +410,11 @@ void EditorFileSystem::_scan_filesystem() {
 	sources_changed.clear();
 	file_cache.clear();
 
-	String fscache = EditorPaths::get_singleton()->get_project_settings_dir().path_join(CACHE_FILE_NAME);
-	{
+	String fscache;
+	if (EditorPaths::get_singleton()) {
+		fscache = EditorPaths::get_singleton()->get_project_settings_dir().path_join(CACHE_FILE_NAME);
+	}
+	if (!fscache.is_empty()) {
 		Ref<FileAccess> f = FileAccess::open(fscache, FileAccess::READ);
 
 		bool first = true;
@@ -478,8 +481,8 @@ void EditorFileSystem::_scan_filesystem() {
 		}
 	}
 
-	const String update_cache = EditorPaths::get_singleton()->get_project_settings_dir().path_join("filesystem_update4");
-	if (first_scan && FileAccess::exists(update_cache)) {
+	const String update_cache = EditorPaths::get_singleton() ? EditorPaths::get_singleton()->get_project_settings_dir().path_join("filesystem_update4") : String();
+	if (first_scan && !update_cache.is_empty() && FileAccess::exists(update_cache)) {
 		{
 			Ref<FileAccess> f2 = FileAccess::open(update_cache, FileAccess::READ);
 			String l = f2->get_line().strip_edges();
@@ -542,7 +545,19 @@ void EditorFileSystem::_scan_filesystem() {
 void EditorFileSystem::_save_filesystem_cache() {
 	group_file_cache.clear();
 
-	String fscache = EditorPaths::get_singleton()->get_project_settings_dir().path_join(CACHE_FILE_NAME);
+	if (!EditorPaths::get_singleton()) {
+		return;
+	}
+
+	String settings_dir = EditorPaths::get_singleton()->get_project_settings_dir();
+	if (!settings_dir.is_empty()) {
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+		if (da.is_valid() && !da->dir_exists(settings_dir)) {
+			da->make_dir_recursive(settings_dir);
+		}
+	}
+
+	String fscache = settings_dir.path_join(CACHE_FILE_NAME);
 
 	Ref<FileAccess> f = FileAccess::open(fscache, FileAccess::WRITE);
 	ERR_FAIL_COND_MSG(f.is_null(), "Cannot create file '" + fscache + "'. Check user write permissions.");
@@ -918,7 +933,7 @@ bool EditorFileSystem::_update_scan_actions() {
 					const String old_path = id_known ? ResourceUID::get_singleton()->get_id_path(existing_id) : String();
 
 					if (id_known && old_path != new_file_path && FileAccess::exists(old_path)) {
-						const ResourceUID::ID new_id = ResourceUID::get_singleton()->create_id_for_path(new_file_path);
+						const ResourceUID::ID new_id = _create_uid_for_path(new_file_path);
 						ResourceUID::get_singleton()->add_id(new_id, new_file_path);
 						ResourceSaver::set_uid(new_file_path, new_id);
 						WARN_PRINT(vformat("Duplicate UID detected for Resource at \"%s\".\nOld Resource path: \"%s\". The new file UID was changed automatically.", new_file_path, old_path));
@@ -938,7 +953,7 @@ bool EditorFileSystem::_update_scan_actions() {
 				} else if (ResourceLoader::should_create_uid_file(new_file_path)) {
 					Ref<FileAccess> f = FileAccess::open(new_file_path + ".uid", FileAccess::WRITE);
 					if (f.is_valid()) {
-						ia.new_file->uid = ResourceUID::get_singleton()->create_id_for_path(new_file_path);
+						ia.new_file->uid = _create_uid_for_path(new_file_path);
 						f->store_line(ResourceUID::get_singleton()->id_to_text(ia.new_file->uid));
 					}
 				}
@@ -1617,17 +1632,21 @@ void EditorFileSystem::_scan_fs_changes(EditorFileSystemDirectory *p_dir, ScanPr
 }
 
 void EditorFileSystem::_delete_internal_files(const String &p_file) {
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 	if (FileAccess::exists(p_file + ".import")) {
 		List<String> paths;
 		ResourceFormatImporter::get_singleton()->get_internal_resource_path_list(p_file, &paths);
-		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
 		for (const String &E : paths) {
 			da->remove(E);
+		}
+		String base_path = ResourceFormatImporter::get_singleton()->get_import_base_path(p_file);
+		if (FileAccess::exists(base_path + ".md5")) {
+			da->remove(base_path + ".md5");
 		}
 		da->remove(p_file + ".import");
 	}
 	if (FileAccess::exists(p_file + ".uid")) {
-		DirAccess::remove_absolute(p_file + ".uid");
+		da->remove(p_file + ".uid");
 	}
 }
 
@@ -2049,8 +2068,18 @@ EditorFileSystemDirectory *EditorFileSystem::get_filesystem_path(const String &p
 }
 
 void EditorFileSystem::_save_late_updated_files() {
+	if (!EditorPaths::get_singleton()) {
+		return;
+	}
 	//files that already existed, and were modified, need re-scanning for dependencies upon project restart. This is done via saving this special file
-	String fscache = EditorPaths::get_singleton()->get_project_settings_dir().path_join("filesystem_update4");
+	String settings_dir = EditorPaths::get_singleton()->get_project_settings_dir();
+	if (!settings_dir.is_empty()) {
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+		if (da.is_valid() && !da->dir_exists(settings_dir)) {
+			da->make_dir_recursive(settings_dir);
+		}
+	}
+	String fscache = settings_dir.path_join("filesystem_update4");
 	Ref<FileAccess> f = FileAccess::open(fscache, FileAccess::WRITE);
 	ERR_FAIL_COND_MSG(f.is_null(), "Cannot create file '" + fscache + "'. Check user write permissions.");
 	for (const String &E : late_update_files) {
@@ -2470,7 +2499,7 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 				if (ResourceLoader::should_create_uid_file(file)) {
 					Ref<FileAccess> f = FileAccess::open(file + ".uid", FileAccess::WRITE);
 					if (f.is_valid()) {
-						const ResourceUID::ID id = ResourceUID::get_singleton()->create_id_for_path(file);
+						const ResourceUID::ID id = _create_uid_for_path(file);
 						ResourceUID::get_singleton()->add_id(id, file);
 						f->store_line(ResourceUID::get_singleton()->id_to_text(id));
 						fi->uid = id;
@@ -2671,7 +2700,7 @@ Error EditorFileSystem::_reimport_group(const String &p_group_file, const Vector
 			}
 
 			if (uid == ResourceUID::INVALID_ID) {
-				uid = ResourceUID::get_singleton()->create_id_for_path(file);
+				uid = _create_uid_for_path(file);
 			}
 
 			f->store_line("uid=\"" + ResourceUID::get_singleton()->id_to_text(uid) + "\""); // Store in readable format.
@@ -2897,7 +2926,16 @@ Error EditorFileSystem::_reimport_file(const String &p_file, const HashMap<Strin
 	}
 
 	if (uid == ResourceUID::INVALID_ID) {
-		uid = ResourceUID::get_singleton()->create_id_for_path(p_file);
+		uid = _create_uid_for_path(p_file);
+	}
+
+	// Ensure .godot/imported directory exists before invoking importer.
+	{
+		String imported_dir = ProjectSettings::get_singleton()->get_imported_files_path();
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+		if (da.is_valid() && !da->dir_exists(imported_dir)) {
+			da->make_dir_recursive(imported_dir);
+		}
 	}
 
 	//finally, perform import!!
@@ -3111,7 +3149,7 @@ Error EditorFileSystem::_copy_file(const String &p_from, const String &p_to) {
 		}
 
 		// Roll a new uid for this copied .import file to avoid conflict.
-		ResourceUID::ID res_uid = ResourceUID::get_singleton()->create_id_for_path(p_to);
+		ResourceUID::ID res_uid = _create_uid_for_path(p_to);
 		cfg->set_value("remap", "uid", ResourceUID::get_singleton()->id_to_text(res_uid));
 		RETURN_IF_ERROR(cfg->save(p_to + ".import"));
 
@@ -3186,6 +3224,10 @@ bool EditorFileSystem::_copy_directory(const String &p_from, const String &p_to,
 
 void EditorFileSystem::_queue_refresh_filesystem() {
 	if (refresh_queued) {
+		return;
+	}
+	if (!is_inside_tree() || !get_tree()) {
+		_refresh_filesystem();
 		return;
 	}
 	refresh_queued = true;
@@ -3396,6 +3438,20 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 	}
 	emit_signal(SNAME("resources_reimported"), reloads);
 	memdelete(ep);
+}
+
+Error EditorFileSystem::reimport_single_file(const String &p_file, const HashMap<StringName, Variant> &p_custom_options, const String &p_custom_importer, bool p_update_file_system) {
+	Vector<String> reloads;
+	reloads.append(p_file);
+
+	emit_signal(SNAME("resources_reimporting"), reloads);
+	Error ret = _reimport_file(p_file, p_custom_options, p_custom_importer, nullptr, p_update_file_system);
+	ResourceUID::get_singleton()->update_cache();
+	if (p_update_file_system) {
+		_save_filesystem_cache();
+	}
+	emit_signal(SNAME("resources_reimported"), reloads);
+	return ret;
 }
 
 Error EditorFileSystem::reimport_append(const String &p_file, const HashMap<StringName, Variant> &p_custom_options, const String &p_custom_importer, Variant p_generator_parameters) {
@@ -3623,6 +3679,16 @@ Error EditorFileSystem::copy_directory(const String &p_from, const String &p_to)
 	return success ? OK : FAILED;
 }
 
+ResourceUID::ID EditorFileSystem::_create_uid_for_path(const String &p_path) {
+	if (deterministic_uid_generator) {
+		ResourceUID::ID id = deterministic_uid_generator(p_path);
+		if (id != ResourceUID::INVALID_ID) {
+			return id;
+		}
+	}
+	return ResourceUID::get_singleton()->create_id_for_path(p_path);
+}
+
 ResourceUID::ID EditorFileSystem::_resource_saver_get_resource_id_for_path(const String &p_path, bool p_generate) {
 	if (!p_path.is_resource_file() || p_path.begins_with(ProjectSettings::get_singleton()->get_project_data_path())) {
 		// Saved externally (configuration file) or internal file, do not assign an ID.
@@ -3632,7 +3698,7 @@ ResourceUID::ID EditorFileSystem::_resource_saver_get_resource_id_for_path(const
 	EditorFileSystemDirectory *fs = nullptr;
 	int cpos = -1;
 
-	if (!singleton->_find_file(p_path, &fs, cpos)) {
+	if (!singleton || !singleton->_find_file(p_path, &fs, cpos)) {
 		// Fallback to ResourceLoader if filesystem cache fails (can happen during scanning etc.).
 		ResourceUID::ID fallback = ResourceLoader::get_resource_uid(p_path);
 		if (fallback != ResourceUID::INVALID_ID) {
@@ -3640,14 +3706,14 @@ ResourceUID::ID EditorFileSystem::_resource_saver_get_resource_id_for_path(const
 		}
 
 		if (p_generate) {
-			return ResourceUID::get_singleton()->create_id_for_path(p_path); // Just create a new one, we will be notified of save anyway and fetch the right UID at that time, to keep things simple.
+			return _create_uid_for_path(p_path); // Just create a new one, we will be notified of save anyway and fetch the right UID at that time, to keep things simple.
 		} else {
 			return ResourceUID::INVALID_ID;
 		}
 	} else if (fs->files[cpos]->uid != ResourceUID::INVALID_ID) {
 		return fs->files[cpos]->uid;
 	} else if (p_generate) {
-		return ResourceUID::get_singleton()->create_id_for_path(p_path); // Just create a new one, we will be notified of save anyway and fetch the right UID at that time, to keep things simple.
+		return _create_uid_for_path(p_path); // Just create a new one, we will be notified of save anyway and fetch the right UID at that time, to keep things simple.
 	} else {
 		return ResourceUID::INVALID_ID;
 	}
@@ -3706,7 +3772,8 @@ void EditorFileSystem::_update_extensions() {
 		valid_extensions.insert(E);
 	}
 
-	const Vector<String> textfile_ext = ((String)(EDITOR_GET("docks/filesystem/textfile_extensions"))).split(",", false);
+	String textfile_ext_str = EditorSettings::get_singleton() ? String(EDITOR_GET("docks/filesystem/textfile_extensions")) : String("txt,md,cfg,ini,log,json,yml,yaml,toml,xml");
+	const Vector<String> textfile_ext = textfile_ext_str.split(",", false);
 	for (const String &E : textfile_ext) {
 		if (valid_extensions.has(E)) {
 			continue;
@@ -3714,7 +3781,8 @@ void EditorFileSystem::_update_extensions() {
 		valid_extensions.insert(E);
 		textfile_extensions.insert(E);
 	}
-	const Vector<String> other_file_ext = ((String)(EDITOR_GET("docks/filesystem/other_file_extensions"))).split(",", false);
+	String other_file_ext_str = EditorSettings::get_singleton() ? String(EDITOR_GET("docks/filesystem/other_file_extensions")) : String("ico,icns");
+	const Vector<String> other_file_ext = other_file_ext_str.split(",", false);
 	for (const String &E : other_file_ext) {
 		if (valid_extensions.has(E)) {
 			continue;
@@ -3779,7 +3847,28 @@ EditorFileSystem::EditorFileSystem() {
 }
 
 EditorFileSystem::~EditorFileSystem() {
-	memdelete(filesystem);
-	filesystem = nullptr;
-	ResourceSaver::set_get_resource_id_for_path(nullptr);
+	if (thread.is_started()) {
+		thread.wait_to_finish();
+	}
+	if (thread_sources.is_started()) {
+		thread_sources.wait_to_finish();
+	}
+	if (filesystem) {
+		memdelete(filesystem);
+		filesystem = nullptr;
+	}
+	if (new_filesystem) {
+		memdelete(new_filesystem);
+		new_filesystem = nullptr;
+	}
+	if (first_scan_root_dir) {
+		memdelete(first_scan_root_dir);
+		first_scan_root_dir = nullptr;
+	}
+	if (singleton == this) {
+		singleton = nullptr;
+		ResourceLoader::import = nullptr;
+		ResourceImporter::load_on_startup = nullptr;
+		ResourceSaver::set_get_resource_id_for_path(nullptr);
+	}
 }

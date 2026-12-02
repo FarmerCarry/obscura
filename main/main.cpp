@@ -119,6 +119,8 @@
 
 #ifdef AUTHORING_ENABLED
 #include "authoring/core/authoring_host.h"
+#include "authoring/core/authoring_service.h"
+#include "authoring/daemon/authoring_daemon.h"
 #include "authoring/register_authoring_types.h"
 #endif // AUTHORING_ENABLED
 
@@ -1491,12 +1493,53 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			// Handled early by AuthoringStdoutIsolation and daemon runtime; consume so it does not enter main_args.
 			audio_driver = NULL_AUDIO_DRIVER;
 			display_driver = NULL_DISPLAY_DRIVER;
-		} else if (arg == "--exec" || arg == "--exec-file") {
+			AuthoringDaemon::create();
+			AuthoringDaemon::get_singleton()->configure_stdio();
+		} else if (arg == "--daemon-socket") {
+			audio_driver = NULL_AUDIO_DRIVER;
+			display_driver = NULL_DISPLAY_DRIVER;
+			AuthoringDaemon::create();
+			if (N && !N->get().begins_with("-")) {
+				AuthoringDaemon::get_singleton()->configure_socket(N->get());
+				N = N->next();
+			} else {
+				AuthoringDaemon::get_singleton()->configure_socket("127.0.0.1:0");
+			}
+		} else if (arg == "--exec") {
 			// Consume one-shot authoring command argument so it does not enter main_args.
 			audio_driver = NULL_AUDIO_DRIVER;
 			display_driver = NULL_DISPLAY_DRIVER;
 			if (N) {
+				AuthoringDaemon::create();
+				AuthoringDaemon::get_singleton()->configure_exec(N->get());
 				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing JSON payload argument for --exec, aborting.\n");
+				goto error;
+			}
+		} else if (arg == "--exec-file") {
+			audio_driver = NULL_AUDIO_DRIVER;
+			display_driver = NULL_DISPLAY_DRIVER;
+			if (N) {
+				AuthoringDaemon::create();
+				AuthoringDaemon::get_singleton()->configure_exec_file(N->get());
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing file path argument for --exec-file, aborting.\n");
+				goto error;
+			}
+		} else if (arg == "--project") {
+			if (N) {
+				String p = N->get();
+				AuthoringDaemon::create();
+				AuthoringDaemon::get_singleton()->set_project_override(p);
+				if (DirAccess::dir_exists_absolute(p)) {
+					OS::get_singleton()->set_cwd(p);
+				}
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing project path argument for --project, aborting.\n");
+				goto error;
 			}
 #endif
 		} else if (arg == "--embedded") { // Enable embedded mode.
@@ -2377,7 +2420,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #if defined(TOOLS_ENABLED)
 		if (!editor && !project_manager) {
 #elif defined(AUTHORING_ENABLED)
-		if (!editor && !project_manager && quit_after == 0) {
+		if (!editor && !project_manager && quit_after == 0 && !(AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active())) {
 #endif
 			const String error_msg = "Error: Can't run project: no main scene defined in the project.\n";
 			OS::get_singleton()->print("%s", error_msg.utf8().get_data());
@@ -3366,6 +3409,12 @@ Error Main::setup2(bool p_show_boot_logo) {
 	register_server_types();
 	{
 		OS::get_singleton()->benchmark_begin_measure("Servers", "Modules and Extensions");
+
+#ifdef AUTHORING_ENABLED
+		if (AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active() && ProjectSettings::get_singleton()) {
+			ProjectSettings::get_singleton()->set_setting("debug/settings/gdscript/always_track_local_variables", true);
+		}
+#endif
 
 		initialize_modules(MODULE_INITIALIZATION_LEVEL_SERVERS);
 		GDExtensionManager::get_singleton()->initialize_extensions(GDExtension::INITIALIZATION_LEVEL_SERVERS);
@@ -4439,7 +4488,12 @@ int Main::start() {
 	main_loop_type = String();
 #endif // defined(OVERRIDE_PATH_ENABLED)
 
-	if (script.is_empty() && game_path.is_empty()) {
+	bool authoring_daemon_active = false;
+#ifdef AUTHORING_ENABLED
+	authoring_daemon_active = AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active();
+#endif
+
+	if (!authoring_daemon_active && script.is_empty() && game_path.is_empty()) {
 		const String main_scene = GLOBAL_GET("application/run/main_scene");
 		if (main_scene.begins_with("uid://")) {
 			ResourceUID::ID id = ResourceUID::get_singleton()->text_to_id(main_scene);
@@ -4965,6 +5019,14 @@ int Main::start() {
 
 	GDExtensionManager::get_singleton()->startup();
 
+#ifdef AUTHORING_ENABLED
+	if (AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active()) {
+		if (!AuthoringDaemon::get_singleton()->start()) {
+			ERR_FAIL_V_MSG(EXIT_FAILURE, "Failed to start AuthoringDaemon.");
+		}
+	}
+#endif
+
 #ifdef MACOS_ENABLED
 	// TODO: Used to fix full-screen splash drawing on macOS, processing events before main loop is fully initialized cause issues on Wayland, and has no effect on other platforms.
 	if (minimum_time_msec) {
@@ -5030,6 +5092,23 @@ bool Main::iteration() {
 	GodotProfileZone("Main::iteration");
 	GodotProfileZoneGroupedFirst(_profile_zone, "prepare");
 	iterating++;
+
+#ifdef AUTHORING_ENABLED
+	if (AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active()) {
+		Engine::get_singleton()->_process_frames++;
+		AuthoringDaemon::Mode dmode = AuthoringDaemon::get_singleton()->get_mode();
+		if (quit_after > 0 && dmode != AuthoringDaemon::MODE_EXEC && dmode != AuthoringDaemon::MODE_EXEC_FILE && Engine::get_singleton()->_process_frames >= quit_after) {
+			iterating--;
+			return true;
+		}
+		bool daemon_exit = AuthoringDaemon::get_singleton()->step_iteration();
+		if (message_queue) {
+			message_queue->flush();
+		}
+		iterating--;
+		return daemon_exit;
+	}
+#endif
 
 	const uint64_t ticks = OS::get_singleton()->get_ticks_usec();
 	Engine::get_singleton()->_frame_ticks = ticks;
@@ -5347,6 +5426,13 @@ void Main::cleanup(bool p_force) {
 		movie_writer->end();
 		movie_writer = nullptr;
 	}
+
+#ifdef AUTHORING_ENABLED
+	// Tear down AuthoringDaemon and AuthoringServices while SceneTree, ResourceLoader/Saver,
+	// and PropertyListHelper are still alive (prevents crashes in EditorSettings::save() / Node teardown).
+	AuthoringDaemon::destroy();
+	AuthoringServiceRegistry::clear();
+#endif
 
 	GDExtensionManager::get_singleton()->shutdown();
 

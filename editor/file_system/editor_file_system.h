@@ -362,6 +362,13 @@ class EditorFileSystem : public Node {
 
 	static ResourceUID::ID _resource_saver_get_resource_id_for_path(const String &p_path, bool p_generate);
 
+public:
+	typedef ResourceUID::ID (*DeterministicUIDGenerator)(const String &p_path);
+
+private:
+	static inline DeterministicUIDGenerator deterministic_uid_generator = nullptr;
+	static ResourceUID::ID _create_uid_for_path(const String &p_path);
+
 	bool _scan_extensions();
 	bool _scan_import_support(const Vector<String> &reimports);
 
@@ -403,7 +410,14 @@ public:
 	EditorFileSystemDirectory *find_file(const String &p_file, int *r_index) const;
 	ResourceUID::ID get_file_uid(const String &p_path) const;
 
+	void set_use_threads(bool p_use_threads) { use_threads = p_use_threads; }
+	bool get_use_threads() const { return use_threads; }
+
+	static void set_deterministic_uid_generator(DeterministicUIDGenerator p_generator) { deterministic_uid_generator = p_generator; }
+	static DeterministicUIDGenerator get_deterministic_uid_generator() { return deterministic_uid_generator; }
+
 	void reimport_files(const Vector<String> &p_files);
+	Error reimport_single_file(const String &p_file, const HashMap<StringName, Variant> &p_custom_options = HashMap<StringName, Variant>(), const String &p_custom_importer = String(), bool p_update_file_system = true);
 	Error reimport_append(const String &p_file, const HashMap<StringName, Variant> &p_custom_options, const String &p_custom_importer, Variant p_generator_parameters);
 
 	void reimport_file_with_custom_parameters(const String &p_file, const String &p_importer, const HashMap<StringName, Variant> &p_custom_params);

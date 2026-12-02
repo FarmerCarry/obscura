@@ -54,9 +54,12 @@ if env.authoring_build:
         env.Run(editor_builders.make_doc_header),
     )
 
-    # Native authoring core & registration.
+    # Native authoring core, protocol, daemon, services & registration.
     env.add_source_files(env.authoring_sources, "*.cpp")
     env.add_source_files(env.authoring_sources, "core/*.cpp")
+    env.add_source_files(env.authoring_sources, "protocol/*.cpp")
+    env.add_source_files(env.authoring_sources, "daemon/*.cpp")
+    env.add_source_files(env.authoring_sources, "services/*.cpp")
     env.add_source_files(env.authoring_sources, gen_exporters)
 
     # Kept headless subsystems from editor/ (zero human-GUI files).

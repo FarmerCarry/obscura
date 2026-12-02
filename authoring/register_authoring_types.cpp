@@ -9,8 +9,20 @@
 #include "register_authoring_types.h"
 
 #include "authoring/core/authoring_host.h"
+#include "authoring/core/authoring_service.h"
 #include "authoring/core/doc_registry.h"
 #include "authoring/core/script_class_registry.h"
+#include "authoring/services/animation_service.h"
+#include "authoring/services/asset_service.h"
+#include "authoring/services/bake_service.h"
+#include "authoring/services/debugger_service.h"
+#include "authoring/services/filesystem_service.h"
+#include "authoring/services/geometry_service.h"
+#include "authoring/services/gridmap_service.h"
+#include "authoring/services/navpoly_service.h"
+#include "authoring/services/rig_service.h"
+#include "authoring/services/sim_capture_service.h"
+#include "authoring/services/tilemap_service.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
@@ -113,14 +125,37 @@ void register_authoring_types() {
 	GLOBAL_DEF("editor/version_control/plugin_name", "");
 	GLOBAL_DEF("editor/version_control/autoload_on_startup", false);
 
+	// Enable GDScript local-variable stack tracking in authoring mode before ScriptServer::init_languages() runs
+	// so DebuggerService captures complete local variables on runtime script errors.
+	if (ProjectSettings::get_singleton() && !ProjectSettings::get_singleton()->has_setting("debug/settings/gdscript/always_track_local_variables")) {
+		ProjectSettings::get_singleton()->set_setting("debug/settings/gdscript/always_track_local_variables", true);
+	}
+
 	// Register GDExtension documentation callbacks headlessly.
 	DocRegistry::init_gdext_pointers();
+
+	// Register all native AuthoringService implementations.
+	AuthoringService::register_all(); // system, project, scene/resource/script
+	register_asset_service();
+	register_filesystem_service();
+	register_geometry_service();
+	register_rig_service();
+	register_bake_service();
+	register_tilemap_service();
+	register_gridmap_service();
+	register_navpoly_service();
+	register_animation_service();
+	register_sim_capture_service();
+	register_debugger_service();
 
 	OS::get_singleton()->benchmark_end_measure("Authoring", "Register Types");
 }
 
 void unregister_authoring_types() {
 	OS::get_singleton()->benchmark_begin_measure("Authoring", "Unregister Types");
+
+	// Cleanly shut down and free all AuthoringService instances before ObjectDB::cleanup().
+	AuthoringServiceRegistry::clear();
 
 	ResourceImporterScene::clean_up_importer_plugins();
 	EditorDebuggerServer::deinitialize();

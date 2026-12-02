@@ -1,12 +1,13 @@
-# Phase 2 Handoff — Agent-Native Zero-GUI Godot Engine (`godot-agent`)
+# Phase 3 + Phase 4 Handoff — Agent-Native Zero-GUI Godot Engine (`godot-agent`)
 
-**Status:** Phase 1 & Phase 2 Verified & Complete (4 / 4 Phase 2 Exit Gates Passed, `0` warnings/errors, `0` ObjectDB leaks)  
+**Status:** Phase 1, Phase 2, Phase 3 & Phase 4 Verified & Complete (`12 / 12` Parity Suite Tests Passed, `149 / 149` `extract_to_authoring_service` Matrix Coverage, `0` warnings/errors, `0` GUI symbols, `0` ObjectDB leaks)  
 **Repository:** `C:\Users\nomad\.gemini\antigravity\scratch\godot-agent`  
 **Branch:** `agent-native` (`core.longpaths=true`)  
 **Upstream Commit:** `40be60ed71f431c4907e4e3f82607fd2d62f4387` (`Godot 4.8-rc`, custom build)  
-**Authoring Binary:** `bin/godot-agent.exe` (`102,380,032` B, `IMAGE_SUBSYSTEM_WINDOWS_CUI` console) + `bin/D3D12Core.dll` (`4,821,064` B)  
-**Canonical Parity Matrix:** `.agents/parity_matrix.json` (1,976,618 bytes)  
-**Runtime ClassDB Parity:** `.agents/upstream_runtime_classdb.json` (1,000 classes) vs `.agents/authoring_runtime_classdb.json` (1,047 classes, **100.0% parity**)
+**Authoring Binary:** `bin/godot-agent.exe` (`104,830,464` B, `IMAGE_SUBSYSTEM_WINDOWS_CUI` console) + `bin/D3D12Core.dll` (`4,821,064` B)  
+**Canonical Parity Matrix:** `.agents/parity_matrix.json` (1,976,618 bytes; **100.0% / 149 of 149** `extract_to_authoring_service` items mapped & passing)  
+**Runtime ClassDB Parity:** `.agents/upstream_runtime_classdb.json` (1,000 classes) vs `.agents/authoring_runtime_classdb.json` (1,047 classes, **100.0% parity**)  
+**Temporary Staging Donors:** `.agents/staging/` removed cleanly after all services compiled & passed verification.
 
 ---
 
@@ -416,3 +417,58 @@ public:
 2. **Protocol `stdout` discipline:** Never write directly to `std::cout` / `printf` for protocol output — exclusively use `AuthoringStdoutIsolation::write_protocol_bytes()` / `flush_protocol()`.
 3. **Headless GPU draws:** Use `RenderingServer::get_singleton()->draw(false)` / `RenderingServer.force_draw(false)` + `force_sync()` for offscreen `SubViewport` capture so no swapchain error is ever emitted on `DisplayServerHeadless`.
 4. **No overlapping edits:** Each service worker registers its `AuthoringService` via a single `register_<domain>_service()` call wired by `daemon-protocol` (or static registration into `AuthoringServiceRegistry::add_service(...)`) so service workers never touch `authoring/SCsub` or `main/main.cpp`.
+
+---
+
+## 8. Phase 3 + Phase 4 Verified Implementation & Measurements
+
+All 14 native C++ `AuthoringService` implementations (**117** schema-documented commands + built-in `system.shutdown`), the transactional daemon (`--daemon-stdio`, `--daemon-socket`, `--exec`, `--exec-file`), thin Python CLI (`tools/godot-agent-cli.py`), dynamic MCP stdio server (`tools/godot-agent-mcp.py`, **118** generated tools including `godot_batch`), and the comprehensive integration parity suite (`tests/agent_parity/run_parity_suite.py`) are wired, compiled with `0` warnings/errors, and verified passing `12 / 12` with `0` ObjectDB leaks.
+
+### Registered Authoring Services & Command Inventory (14 Services, 117 Commands + `system.shutdown`)
+
+| Service | Files | Cmds | Key Capabilities |
+| :--- | :--- | :---: | :--- |
+| `SystemService` | `authoring/protocol/protocol_schema.{h,cpp}` | 4 (+1) | `system.ping`, `system.schema`, `system.class_info`, `system.list_classes` (+ daemon built-in `system.shutdown`) |
+| `ProjectService` | `authoring/services/project_service.{h,cpp}` | 9 | `project.init`, `project.get_settings`, `project.set_settings`, `project.set_input_map`, `project.add_autoload`, `project.export_preset_upsert`, `project.export`, `project.export_pack`, `project.export_zip` |
+| `SceneService` | `authoring/services/scene_service.{h,cpp}` | 11 | `scene.{create,open,inspect,patch,save}`, `resource.{create,patch,inspect}`, `script.{create,patch,validate}` (`GDScriptParser`/`Analyzer`/`Compiler` + `ShaderLanguage`) |
+| `AssetService` | `authoring/services/asset_service.{h,cpp}` | 12 | `asset.{scan,import,reimport,get_import_options,set_import_options,list,uid_resolve,deps,slice_sprite_sheet}` (+ aliases), deterministic SHA-256 `uid://` |
+| `FileSystemService` | `authoring/services/filesystem_service.{h,cpp}` | 8 | `fs.{move,rename,remove,duplicate,deps,owners,fix_deps,orphans}` with UID preservation, dependency conflict checks, `.tscn`/`.tres`/`project.godot` rewriting |
+| `GeometryService` | `authoring/services/geometry_service.{h,cpp}` | 13 | `geom.sprite_to_{polygon,mesh,collision,occluder}`, `geom.mesh_create_{trimesh_collision,convex_collision,vhacd_collisions,outline}`, `geom.mesh_{unwrap_uv2,generate_lods}`, `geom.multimesh_populate`, `geom.csg_bake_{mesh,collision}` |
+| `RigService` | `authoring/services/rig_service.{h,cpp}` | 7 | `rig.{create_physical_skeleton,generate_bone_map,retarget_skeleton,pose_to_rest,reset_pose,skeleton2d_overwrite_rest,export_skeleton_profile}` |
+| `BakeService` | `authoring/services/bake_service.{h,cpp}` | 7 | `bake.{navigation_mesh_3d,navigation_polygon_2d,occluder_3d,voxel_gi,lightmap_gi,particles_sdf_3d,mesh_library}` |
+| `TileMapService` | `authoring/services/tilemap_service.{h,cpp}` | 12 | `tileset.{create,auto_slice_atlas,prune_empty_tiles,merge_atlases,configure_terrains,set_tile_physics,set_tile_navigation}`, `tilemap.{set_cells,fill_rect,clear,paint_terrain,get_cells}` |
+| `GridMapService` | `authoring/services/gridmap_service.{h,cpp}` | 4 | `gridmap.{set_cells,fill_box,clear,get_cells}` |
+| `NavPolyService` | `authoring/services/navpoly_service.{h,cpp}` | 3 | `navpoly.{set_outlines,get_polygons,clear}` |
+| `AnimationService` | `authoring/services/animation_service.{h,cpp}` | 9 | `anim.{create_library,create,add_track,set_keyframes,bake_linear,optimize,cleanup,create_reset,inspect}` |
+| `SimCaptureService` | `authoring/services/sim_capture_service.{h,cpp}` | 8 | `sim.{start,step,step_and_capture,stop,query_tree,query_node,query_physics,eval}` (unlocked deterministic ticks, input injection, offscreen GPU `rgb`/`depth`/`normal`/bit-exact 3D+2D `node_id_mask`) |
+| `DebuggerService` | `authoring/services/debugger_service.{h,cpp}` | 10 | `debug.{start_server,stop_server,run_project,poll,send_command,get_diagnostics,get_stack_trace,get_metrics,objectdb_snapshot,clear}` (in-process `RUNTIME_SCRIPT_ERROR` w/ live `stack_trace` + `locals`, `Performance` monitors, remote debugger server) |
+
+### Phase 3 + Phase 4 Regression & Parity Measurements
+
+| Gate / Test | Command / Target | Exact Measured Result | Status |
+| :--- | :--- | :--- | :---: |
+| **Build (`target=authoring`)** | SCons (`llvm-mingw`, `scu_build=yes`, `windows_subsystem=console`) | `8.87s` incremental (`0` warnings, `0` errors), `bin/godot-agent.exe` (`104,830,464` B) + `bin/D3D12Core.dll` (`4,821,064` B) | **PASS** |
+| **Zero-GUI Symbol Audit** | `llvm-nm -C --defined-only` across all `67` `.windows.authoring.x86_64.llvm.a` archives (`332,907` defined symbols) | `EditorNode::` **0**, `InspectorDock::` **0**, `FileSystemDock::` **0**, `CanvasItemEditor::` **0**, `Node3DEditor::` **0**, `EditorThemeManager::` **0** | **PASS** |
+| **Warm Daemon Boot `<1s`** | `system.ping` over `--headless --rendering-driver vulkan --daemon-stdio` | **`492.0 ms`** min / `496.9 ms` avg (`rc=0`, `ok=true`, `stdout_lines=1`, `0` stray bytes, `0` leaks) | **PASS** |
+| **Warm Daemon Boot (dummy)** | `system.ping` over `--headless --rendering-driver dummy --daemon-stdio` | **`152.6 ms`** min / `153.0 ms` avg (`rc=0`, `ok=true`, `stdout_lines=1`, `0` stray bytes, `0` leaks) | **PASS** |
+| **Runtime `ClassDB` Parity** | `tests/gates/verify_classdb_parity.py` (`1,000` upstream vs `1,047` authoring) | **0** missing classes, properties, methods, signals, constants, enums (`100.0%` parity) | **PASS** |
+| **`test_protocol_and_system`** | `tests/agent_parity/run_parity_suite.py` | `390.8 ms` — `117` commands, native + NDJSON & Content-Length JSON-RPC 2.0 | **PASS** |
+| **`test_warm_sockets_and_cli_mcp`** | `tests/agent_parity/run_parity_suite.py` | `668.8 ms` — TCP warm socket + `.godot/agent_daemon.json` + CLI + MCP (`118` tools, `tools/list` + `tools/call`) + one-shot CLI | **PASS** |
+| **`test_atomic_transaction_rollback`** | `tests/agent_parity/run_parity_suite.py` | `16.8 ms` — `op_index=3`, `code=INVALID_PROPERTY_TYPE`, `expected_schema` returned, 100% byte-for-byte rollback (deleted created `.tscn`, restored `base.tscn` & `project.godot` SHA-256 exact) | **PASS** |
+| **`test_assets_and_reference_safe_fs`** | `tests/agent_parity/run_parity_suite.py` | `249.8 ms` — `.png` (`.ctex`), `.wav`, `.glb`, `.csv`, `.ttf` imported, deterministic `uid://`, ref-safe `fs.rename`/`move`/`remove` (`DEPENDENCY_CONFLICT`) | **PASS** |
+| **`test_geometry_and_rigging`** | `tests/agent_parity/run_parity_suite.py` | `192.3 ms` — Sprite2D(4), Mesh3D (trimesh/convex/VHACD/xatlas UV2/LOD/outline/MultiMesh), CSG(2), Rig(6) | **PASS** |
+| **`test_baking_services`** | `tests/agent_parity/run_parity_suite.py` | `767.7 ms` — `navigation_mesh_3d`, `navigation_polygon_2d`, `occluder_3d`, `voxel_gi`, `lightmap_gi` (Vulkan RD), `particles_sdf_3d`, `mesh_library` | **PASS** |
+| **`test_declarative_solvers`** | `tests/agent_parity/run_parity_suite.py` | `159.6 ms` — TileSet(7), TileMapLayer terrain solver (12 cells), GridMap(5 cells), NavPoly, Animation(9) | **PASS** |
+| **`test_sim_and_offscreen_gpu_capture`** | `tests/agent_parity/run_parity_suite.py` | `877.1 ms` — 120 unlocked physics ticks + scheduled inputs + 4 GPU buffers in `145 ms`; `player_x=3.00`, `crate_y=0.59`, `rgb_colors=6037`, **bit-exact** `node_id_mask` legend `5/5` visible 3D+2D nodes (`0` blended/AA pixels across `196,608` pixels) | **PASS** |
+| **`test_debugger_and_script_telemetry`** | `tests/agent_parity/run_parity_suite.py` | `16.9 ms` — `RUNTIME_SCRIPT_ERROR` at `res://scripts/crash_seed.gd:9` in `trigger_bug()` with `stack_trace` + `locals={hp:42, tag:'hero'}` + `GDSCRIPT_COMPILE_ERROR` + `SHADER_COMPILE_ERROR` + `Performance` metrics | **PASS** |
+| **`test_project_export_and_run_exe`** | `tests/agent_parity/run_parity_suite.py` | `936.1 ms` — exported `84,058,008` B standalone Windows `.exe` + `.pck` + `.zip`; executed `.exe --headless --quit-after 5` -> `rc=0` (`208 ms`) | **PASS** |
+| **`test_parity_matrix_coverage`** | `tests/agent_parity/run_parity_suite.py` | `9.5 ms` — **`149 / 149` (`100.0%`)** `extract_to_authoring_service` entries mapped to passing tests | **PASS** |
+| **`test_daemon_clean_teardown`** | `tests/agent_parity/run_parity_suite.py` + no-`sim.stop` probe | `rc=0`, `0` ObjectDB leaks (both normal shutdown and abrupt disconnect with active `SubViewport`) | **PASS** |
+
+---
+
+## 9. Phase 5 Handoff Scope (End-to-End Autonomous Game Creation & Distribution Verification)
+
+With Phases 1–4 complete and verified, `godot-agent` is ready for Phase 5:
+1. **End-to-End Autonomous Agent Game Build Showcase:** Use **only** `godot-agent` daemon / CLI / MCP tools (zero GUI editor) to author a playable multi-scene 3D or 2.5D vertical slice (imported assets, baked navmesh/lighting/collision, TileMap/GridMap level, animated characters, GDScript gameplay + HUD), run closed-loop visual + physics verification via `sim.step_and_capture` (`rgb`, `depth`, `normal`, `node_id_mask`) and `debug.get_diagnostics`, fix any seeded runtime error via telemetry, and export a standalone runnable Windows executable verified end-to-end.
+2. **Documentation & Distribution Polish:** Finalize top-level `README.md` / CLI & MCP quickstart docs, verify reproducible clean packaging of `bin/godot-agent.exe` + `bin/D3D12Core.dll` + `templates/` + `tools/godot-agent-{cli,mcp}.py`, and archive final acceptance report.

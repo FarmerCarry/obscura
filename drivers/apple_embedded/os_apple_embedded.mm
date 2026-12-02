@@ -431,7 +431,7 @@ String OS_AppleEmbedded::get_temp_path() const {
 }
 
 String OS_AppleEmbedded::get_resource_dir() const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	return OS_Unix::get_resource_dir();
 #else
 	if (remote_fs_dir.is_empty()) {

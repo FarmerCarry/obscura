@@ -1390,7 +1390,7 @@ def generate_vs_project(env, original_args, project_name="godot"):
     section2 = []
     for conf in confs:
         godot_platform = conf["platform"]
-        has_editor = "editor" in conf["targets"]
+        has_editor = "editor" in conf["targets"] or "authoring" in conf["targets"]
 
         # Skip any platforms that can build the editor and don't match the host platform.
         #
@@ -1435,7 +1435,7 @@ def generate_vs_project(env, original_args, project_name="godot"):
                 godot_target = t
 
                 # Windows x86 is a special little flower that requires a project platform == Win32 but a solution platform == x86.
-                if godot_platform == "windows" and godot_target == "editor" and godot_arch == "x86_32":
+                if godot_platform == "windows" and godot_target in ["editor", "authoring"] and godot_arch == "x86_32":
                     sln_plat = "x86"
 
                 configurations += [

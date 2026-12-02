@@ -129,7 +129,7 @@ Error ResourceSaver::save(RequiredParam<Resource> p_resource, const String &p_pa
 		err = saver[i]->save(resource, path, p_flags);
 
 		if (err == OK) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 			((Resource *)resource.ptr())->set_edited(false);
 			if (timestamp_on_save) {

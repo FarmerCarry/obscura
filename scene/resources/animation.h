@@ -95,7 +95,7 @@ public:
 		FIND_MODE_EXACT,
 	};
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	enum HandleMode {
 		HANDLE_MODE_FREE,
 		HANDLE_MODE_LINEAR,
@@ -107,7 +107,7 @@ public:
 		HANDLE_SET_MODE_RESET,
 		HANDLE_SET_MODE_AUTO,
 	};
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	struct Track {
 		TrackType type = TrackType::TYPE_ANIMATION;
@@ -205,9 +205,9 @@ private:
 		Vector2 in_handle; // Relative (x always <0)
 		Vector2 out_handle; // Relative (x always >0)
 		real_t value = 0.0;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		HandleMode handle_mode = HANDLE_MODE_FREE;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	};
 
 	struct BezierTrack : public Track {
@@ -262,10 +262,10 @@ private:
 	HashMap<StringName, Color> marker_colors; // name -> color
 
 	LocalVector<Track *> tracks;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashSet<StringName> folded_groups;
 	bool folded_groups_dirty = false; // Set when changing folding state to access .cfg to store the state.
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	template <typename T, typename V>
 	int _insert(double p_time, T &p_keys, const V &p_value);
@@ -526,12 +526,12 @@ public:
 	real_t bezier_track_get_key_value(int p_track, int p_index) const;
 	Vector2 bezier_track_get_key_in_handle(int p_track, int p_index) const;
 	Vector2 bezier_track_get_key_out_handle(int p_track, int p_index) const;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void bezier_track_set_key_handle_mode(int p_track, int p_index, HandleMode p_mode, HandleSetMode p_set_mode = HANDLE_SET_MODE_NONE);
 	HandleMode bezier_track_get_key_handle_mode(int p_track, int p_index) const;
 	bool bezier_track_calculate_handles(int p_track, int p_index, HandleMode p_mode, HandleSetMode p_set_mode, Vector2 *r_in_handle, Vector2 *r_out_handle);
 	bool bezier_track_calculate_handles(float p_time, float p_prev_time, float p_prev_value, float p_next_time, float p_next_value, HandleMode p_mode, HandleSetMode p_set_mode, Vector2 *r_in_handle, Vector2 *r_out_handle);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	real_t bezier_track_interpolate(int p_track, double p_time) const;
 
@@ -588,7 +588,7 @@ public:
 	void optimize(real_t p_allowed_velocity_err = 0.01, real_t p_allowed_angular_err = 0.01, int p_precision = 3);
 	void compress(uint32_t p_page_size = 8192, uint32_t p_fps = 120, float p_split_tolerance = 4.0); // 4.0 seems to be the split tolerance sweet spot from many tests.
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	const HashSet<StringName> &editor_get_folded_groups() const { return folded_groups; }
 	void editor_clear_folded_groups() { folded_groups.clear(); }
 	void editor_add_folded_group(const StringName &p_group_name) { folded_groups.insert(p_group_name); }
@@ -607,7 +607,7 @@ public:
 	}
 	bool editor_is_folding_dirty() const { return folded_groups_dirty; }
 	void editor_set_folding_dirty(bool p_dirty) { folded_groups_dirty = p_dirty; }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	// Helper functions for Rotation.
 	static double interpolate_via_rest(double p_from, double p_to, double p_weight, double p_rest = 0.0); // Deterministic slerp to prevent to cross the inverted rest axis.
@@ -674,7 +674,7 @@ VARIANT_ENUM_CAST(Animation::UpdateMode);
 VARIANT_ENUM_CAST(Animation::LoopMode);
 VARIANT_ENUM_CAST(Animation::LoopedFlag);
 VARIANT_ENUM_CAST(Animation::FindMode);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 VARIANT_ENUM_CAST(Animation::HandleMode);
 VARIANT_ENUM_CAST(Animation::HandleSetMode);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

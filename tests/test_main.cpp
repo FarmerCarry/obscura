@@ -50,10 +50,10 @@
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/file_system/editor_paths.h"
 #include "editor/settings/editor_settings.h"
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #ifndef NAVIGATION_2D_DISABLED
 #include "servers/navigation_2d/navigation_server_2d.h"
@@ -240,13 +240,13 @@ struct GodotTestCaseListener : public doctest::IReporter {
 				SceneTree::get_singleton()->get_root()->set_embedding_subwindows(true);
 			}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (name.contains("[Editor]")) {
 				Engine::get_singleton()->set_editor_hint(true);
 				EditorPaths::create();
 				EditorSettings::create();
 			}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 			return;
 		}
@@ -280,7 +280,7 @@ struct GodotTestCaseListener : public doctest::IReporter {
 	}
 
 	void test_case_end(const doctest::CurrentTestCaseStats &) override {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (EditorSettings::get_singleton()) {
 			EditorSettings::destroy();
 
@@ -290,7 +290,7 @@ struct GodotTestCaseListener : public doctest::IReporter {
 		if (EditorPaths::get_singleton()) {
 			EditorPaths::free();
 		}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		Engine::get_singleton()->set_editor_hint(false);
 

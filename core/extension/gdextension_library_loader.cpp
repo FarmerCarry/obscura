@@ -219,7 +219,7 @@ Error GDExtensionLibraryLoader::open_library(const String &p_path) {
 }
 
 Error GDExtensionLibraryLoader::initialize(GDExtensionInterfaceGetProcAddress p_get_proc_address, const Ref<GDExtension> &p_extension, GDExtensionInitialization *r_initialization) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	p_extension->set_reloadable(is_reloadable && Engine::get_singleton()->is_extension_reloading_enabled());
 #endif
 
@@ -258,7 +258,7 @@ bool GDExtensionLibraryLoader::is_library_open() const {
 }
 
 bool GDExtensionLibraryLoader::has_library_changed() const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Check only that the last modified time is different (rather than checking
 	// that it's newer) since some OS's (namely Windows) will preserve the modified
 	// time by default when copying files.
@@ -405,7 +405,7 @@ Error GDExtensionLibraryLoader::parse_gdextension_file(const String &p_path) {
 		library_path = p_path.get_base_dir().path_join(library_path);
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	is_reloadable = config->get_value("configuration", "reloadable", false);
 
 	update_last_modified_time(

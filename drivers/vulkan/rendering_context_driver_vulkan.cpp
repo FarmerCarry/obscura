@@ -427,10 +427,13 @@ void RenderingContextDriverVulkan::_register_requested_instance_extension(const 
 Error RenderingContextDriverVulkan::_initialize_instance_extensions() {
 	enabled_instance_extension_names.clear();
 
-	// The surface extension and the platform-specific surface extension are core requirements.
-	_register_requested_instance_extension(VK_KHR_SURFACE_EXTENSION_NAME, true);
-	if (_get_platform_surface_extension()) {
-		_register_requested_instance_extension(_get_platform_surface_extension(), true);
+	// The surface extension is required only when a platform-specific surface extension is requested.
+	// In surfaceless/headless mode (_get_platform_surface_extension() == nullptr), keep VK_KHR_surface
+	// optional so VK_KHR_swapchain stays valid when supported without failing on surfaceless ICDs.
+	const char *platform_surface_extension = _get_platform_surface_extension();
+	_register_requested_instance_extension(VK_KHR_SURFACE_EXTENSION_NAME, platform_surface_extension != nullptr);
+	if (platform_surface_extension != nullptr) {
+		_register_requested_instance_extension(platform_surface_extension, true);
 	}
 
 	if (_use_validation_layers()) {
@@ -775,10 +778,12 @@ Error RenderingContextDriverVulkan::_initialize_instance() {
 	functions.GetDeviceProcAddr = PFN_vkGetDeviceProcAddr(vkGetInstanceProcAddr(instance, "vkGetDeviceProcAddr"));
 
 	// Surfaces.
-	functions.GetPhysicalDeviceSurfaceSupportKHR = PFN_vkGetPhysicalDeviceSurfaceSupportKHR(vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfaceSupportKHR"));
-	functions.GetPhysicalDeviceSurfaceFormatsKHR = PFN_vkGetPhysicalDeviceSurfaceFormatsKHR(vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfaceFormatsKHR"));
-	functions.GetPhysicalDeviceSurfaceCapabilitiesKHR = PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR"));
-	functions.GetPhysicalDeviceSurfacePresentModesKHR = PFN_vkGetPhysicalDeviceSurfacePresentModesKHR(vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfacePresentModesKHR"));
+	if (enabled_instance_extension_names.has(VK_KHR_SURFACE_EXTENSION_NAME)) {
+		functions.GetPhysicalDeviceSurfaceSupportKHR = PFN_vkGetPhysicalDeviceSurfaceSupportKHR(vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfaceSupportKHR"));
+		functions.GetPhysicalDeviceSurfaceFormatsKHR = PFN_vkGetPhysicalDeviceSurfaceFormatsKHR(vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfaceFormatsKHR"));
+		functions.GetPhysicalDeviceSurfaceCapabilitiesKHR = PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR"));
+		functions.GetPhysicalDeviceSurfacePresentModesKHR = PFN_vkGetPhysicalDeviceSurfacePresentModesKHR(vkGetInstanceProcAddr(instance, "vkGetPhysicalDeviceSurfacePresentModesKHR"));
+	}
 
 	// Debug utils and report.
 	if (has_debug_utils_extension) {
@@ -938,6 +943,10 @@ uint32_t RenderingContextDriverVulkan::device_get_count() const {
 bool RenderingContextDriverVulkan::device_supports_present(uint32_t p_device_index, SurfaceID p_surface) const {
 	DEV_ASSERT(p_device_index < physical_devices.size());
 
+	if (p_surface == 0 || !enabled_instance_extension_names.has(VK_KHR_SURFACE_EXTENSION_NAME)) {
+		return false;
+	}
+
 	// Check if any of the queues supported by the device supports presenting to the window's surface.
 	const VkPhysicalDevice physical_device = physical_devices[p_device_index];
 	const DeviceQueueFamilies &queue_families = device_queue_families[p_device_index];
@@ -1083,15 +1092,21 @@ VkQueueFamilyProperties RenderingContextDriverVulkan::queue_family_get(uint32_t 
 
 bool RenderingContextDriverVulkan::queue_family_supports_present(VkPhysicalDevice p_physical_device, uint32_t p_queue_family_index, SurfaceID p_surface) const {
 	DEV_ASSERT(p_physical_device != VK_NULL_HANDLE);
-	DEV_ASSERT(p_surface != 0);
+	if (p_surface == 0 || functions.GetPhysicalDeviceSurfaceSupportKHR == nullptr) {
+		return false;
+	}
 	Surface *surface = (Surface *)(p_surface);
 	VkBool32 present_supported = false;
-	VkResult err = vkGetPhysicalDeviceSurfaceSupportKHR(p_physical_device, p_queue_family_index, surface->vk_surface, &present_supported);
+	VkResult err = functions.GetPhysicalDeviceSurfaceSupportKHR(p_physical_device, p_queue_family_index, surface->vk_surface, &present_supported);
 	return err == VK_SUCCESS && present_supported;
 }
 
 const RenderingContextDriverVulkan::Functions &RenderingContextDriverVulkan::functions_get() const {
 	return functions;
+}
+
+RenderingContextDriver *rendering_context_driver_vulkan_create() {
+	return memnew(RenderingContextDriverVulkan);
 }
 
 #endif // VULKAN_ENABLED

@@ -35,10 +35,9 @@
 #include "gdscript_tokenizer.h"
 #include "gdscript_utility_functions.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/gdscript_docgen.h"
 #include "editor/gdscript_editor_language.h"
-#include "editor/script_templates/templates.gen.h"
 #endif
 
 #include "core/config/engine.h"
@@ -49,24 +48,23 @@
 #include "core/object/class_db.h"
 #include "core/variant/container_type_validate.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/config/project_settings.h"
-#include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/settings/editor_settings.h"
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 GDScriptEditorLanguage *GDScriptEditorLanguage::singleton = nullptr;
 
 EditorLanguage *GDScriptLanguage::get_editor_language() {
 	return GDScriptEditorLanguage::get_singleton();
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 static String _get_indentation() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		bool use_space_indentation = EDITOR_GET("text_editor/behavior/indent/type");
 
@@ -110,7 +108,7 @@ Ref<Script> GDScriptLanguage::make_template(const String &p_template, const Stri
 
 	String processed_template = p_template;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	const bool type_hints = EditorSettings::get_singleton()->get_setting("text_editor/completion/add_type_hints");
 #else
 	const bool type_hints = true;
@@ -155,7 +153,7 @@ Vector<ScriptLanguage::ScriptTemplate> GDScriptLanguage::get_built_in_templates(
 	return templates;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 static void get_function_names_recursively(const GDScriptParser::ClassNode *p_class, const String &p_prefix, HashMap<int, String> &r_funcs) {
 	for (const GDScriptParser::ClassNode::Member &member : p_class->members) {
@@ -253,7 +251,7 @@ bool GDScriptEditorLanguage::validate(const String &p_script, const String &p_pa
 	return true;
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 bool GDScriptLanguage::supports_builtin_mode() const {
 	return true;
@@ -263,7 +261,7 @@ bool GDScriptLanguage::supports_documentation() const {
 	return true;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 int32_t GDScriptEditorLanguage::find_function(const String &p_function, const String &p_code) const {
 	GDScriptTokenizerText tokenizer;
 	tokenizer.set_source_code(p_code);
@@ -288,7 +286,7 @@ int32_t GDScriptEditorLanguage::find_function(const String &p_function, const St
 	}
 	return -1;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 /* DEBUGGER FUNCTIONS */
 
@@ -564,7 +562,7 @@ void GDScriptLanguage::get_public_annotations(List<MethodInfo> *r_annotations) c
 }
 
 String GDScriptLanguage::make_function(const String &p_class, const String &p_name, const PackedStringArray &p_args) const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	const bool type_hints = EditorSettings::get_singleton()->get_setting("text_editor/completion/add_type_hints");
 #else
 	const bool type_hints = true;
@@ -596,7 +594,7 @@ String GDScriptLanguage::make_function(const String &p_class, const String &p_na
 
 //////// COMPLETION //////////
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #define COMPLETION_RECURSION_LIMIT 200
 
@@ -1073,18 +1071,7 @@ static void _find_annotation_arguments(const GDScriptParser::AnnotationNode *p_a
 			r_result.insert(option.display, option);
 		}
 	} else if (p_annotation->name == SNAME("@export_tool_button")) {
-		if (p_argument == 1) {
-			const Ref<Theme> theme = EditorNode::get_singleton()->get_editor_theme();
-			if (theme.is_valid()) {
-				List<StringName> icon_list;
-				theme->get_icon_list(EditorStringName(EditorIcons), &icon_list);
-				for (const StringName &E : icon_list) {
-					EditorLanguage::CompletionOption option = _calculate_string_insertion(existing_argument, E, Variant::NIL);
-					option.kind = EditorLanguage::CompletionKind::CLASS;
-					r_result.insert(option.display, option);
-				}
-			}
-		}
+		// Headless authoring build has no EditorTheme icons.
 	} else if (p_annotation->name == SNAME("@export_custom")) {
 		switch (p_argument) {
 			case 0: {
@@ -3972,11 +3959,11 @@ static void _find_call_arguments(GDScriptParser::CompletionContext &p_context, c
 
 	return OK;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 //////// END COMPLETION //////////
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 void GDScriptEditorLanguage::format_code(String &r_code, uint32_t p_from_line, uint32_t p_to_line) const {
 	String indent = _get_indentation();
@@ -4728,4 +4715,4 @@ Error GDScriptEditorLanguage::lookup_code_for_rename(const String &p_code, const
 	return lookup_code(p_code, p_symbol, p_path, nullptr, r_result);
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

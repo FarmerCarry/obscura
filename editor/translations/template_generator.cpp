@@ -31,7 +31,6 @@
 #include "template_generator.h"
 
 #include "core/config/project_settings.h"
-#include "editor/translations/editor_translation.h"
 #include "editor/translations/editor_translation_parser.h"
 
 TranslationTemplateGenerator::MessageMap TranslationTemplateGenerator::parse(const Vector<String> &p_sources, bool p_add_builtin, bool p_add_title) const {
@@ -62,9 +61,7 @@ TranslationTemplateGenerator::MessageMap TranslationTemplateGenerator::parse(con
 	}
 
 	if (p_add_builtin) {
-		for (const Vector<String> &extractable_msgids : get_extractable_message_list()) {
-			raw.push_back({ extractable_msgids[0], extractable_msgids[1], extractable_msgids[2], String(), String() });
-		}
+		// Headless authoring build omits editor UI extractable translations.
 	}
 
 	if (p_add_title && GLOBAL_GET("application/config/name_localized").operator Dictionary().is_empty()) {

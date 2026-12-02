@@ -37,20 +37,20 @@
 void IKModifier3D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (Engine::get_singleton()->is_editor_hint()) {
 				set_notify_local_transform(true); // Used for updating gizmo in editor.
 			}
 			_update_mutable_info();
 			_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 			_make_all_joints_dirty();
 		} break;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		case NOTIFICATION_LOCAL_TRANSFORM_CHANGED: {
 			_make_gizmo_dirty();
 		} break;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	}
 }
 
@@ -98,10 +98,10 @@ void IKModifier3D::_rest_updated() {
 			}
 		}
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_update_mutable_info();
 	_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 void IKModifier3D::_make_all_joints_dirty() {
@@ -137,7 +137,7 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 	//
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void IKModifier3D::_make_gizmo_dirty() {
 	if (gizmo_dirty) {
 		return;
@@ -155,16 +155,16 @@ void IKModifier3D::_redraw_gizmo() {
 	update_gizmos();
 	gizmo_dirty = false;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 void IKModifier3D::set_mutable_bone_axes(bool p_enabled) {
 	mutable_bone_axes = p_enabled;
 	for (uint32_t i = 0; i < settings.size(); i++) {
 		_make_simulation_dirty(i);
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_update_mutable_info();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 bool IKModifier3D::are_bone_axes_mutable() const {

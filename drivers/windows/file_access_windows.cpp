@@ -135,7 +135,7 @@ Error FileAccessWindows::open_internal(const String &p_path, int p_mode_flags) {
 		return ERR_FILE_CANT_OPEN;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Windows is case insensitive in the default configuration, but other platforms can be sensitive to it
 	// To ease cross-platform development, we issue a warning if users try to access
 	// a file using the wrong case (which *works* on Windows, but won't on other

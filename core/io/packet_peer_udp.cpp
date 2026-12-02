@@ -310,7 +310,7 @@ Error PacketPeerUDP::_poll() {
 		}
 
 		err = store_packet(ip, port, recv_buffer, read);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (err != OK) {
 			WARN_PRINT("Buffer full, dropping packets!");
 		}

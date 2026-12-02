@@ -114,7 +114,7 @@ String sformat(const String &p_text, const String &p1, const String &p2,
 	return new_string;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 bool is_csharp_keyword(const String &p_name) {
 	// Reserved keywords
 

@@ -208,7 +208,7 @@ void Camera3D::_notification(int p_what) {
 				viewport->_camera_3d_set(this);
 			}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (Engine::get_singleton()->is_editor_hint()) {
 				viewport->connect(SNAME("size_changed"), callable_mp((Node3D *)this, &Camera3D::update_gizmos));
 			}
@@ -216,7 +216,7 @@ void Camera3D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_TRANSFORM_CHANGED: {
-#if defined(DEBUG_ENABLED) && defined(TOOLS_ENABLED)
+#if defined(DEBUG_ENABLED) && defined(AUTHORING_ENABLED)
 			if (is_physics_interpolated_and_enabled()) {
 				if (!Engine::get_singleton()->is_in_physics_frame()) {
 					PHYSICS_INTERPOLATION_NODE_WARNING(get_instance_id(), "Interpolated Camera3D triggered from outside physics process");
@@ -241,7 +241,7 @@ void Camera3D::_notification(int p_what) {
 			}
 
 			if (viewport) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				if (Engine::get_singleton()->is_editor_hint()) {
 					viewport->disconnect(SNAME("size_changed"), callable_mp((Node3D *)this, &Camera3D::update_gizmos));
 				}

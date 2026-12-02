@@ -226,10 +226,10 @@ public:
 	// Fixing and clearing methods.
 	void fix_invalid_tiles();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Moving layers outside of TileMap.
 	TileMapLayer *duplicate_layer_from_internal(int p_layer);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	// Clears tiles from a given layer.
 	void clear_layer(int p_layer);

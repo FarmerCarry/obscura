@@ -60,10 +60,10 @@ public:
 	// Properties that are not for built in values begin from this value, so builtin ones are displayed first.
 	constexpr static const int32_t NO_BUILTIN_ORDER_BASE = 1 << 16;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	const static PackedStringArray get_required_features();
 	const static PackedStringArray get_unsupported_features(const PackedStringArray &p_project_features);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	struct AutoloadInfo {
 		StringName name;
@@ -138,10 +138,10 @@ protected:
 
 	Error _save_custom_bnd(const String &p_file);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	const static PackedStringArray _get_supported_features();
 	const static PackedStringArray _trim_to_supported_features(const PackedStringArray &p_project_features);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	void _convert_to_last_version(int p_from_version);
 #ifndef DISABLE_DEPRECATED
@@ -163,7 +163,7 @@ protected:
 public:
 	static const int CONFIG_VERSION = 5;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashMap<String, PropertyInfo> editor_settings_info;
 #endif
 
@@ -244,7 +244,7 @@ public:
 	// Testing a version allows fast cached GET_GLOBAL macros.
 	uint32_t get_version() const { return _version; }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 

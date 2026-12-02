@@ -58,7 +58,7 @@ Error CompressedTexture2D::_load_data(const String &p_path, int &r_width, int &r
 	r_width = f->get_32();
 	r_height = f->get_32();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// df is only used in editor builds at the moment.
 	uint32_t df = f->get_32(); //data format
 #else
@@ -72,7 +72,7 @@ Error CompressedTexture2D::_load_data(const String &p_path, int &r_width, int &r
 	f->get_32();
 	f->get_32();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 	r_request_3d = request_3d_callback && df & FORMAT_BIT_DETECT_3D;
 	r_request_roughness = request_roughness_callback && df & FORMAT_BIT_DETECT_ROUGNESS;
@@ -173,7 +173,7 @@ Error CompressedTexture2D::load(const String &p_path) {
 		RenderingServer::get_singleton()->texture_set_path(texture, p_path);
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 	if (request_3d) {
 		//print_line("request detect 3D at " + p_path);

@@ -34,7 +34,7 @@ TEST_FORCE_LINK(test_placeholder_script_instance)
 
 // Objects do not fully integrate with placeholder instances, outside of editor builds.
 // Placeholder instances should only be used for editor purposes anyway.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "core/object/method_info.h"
 #include "core/object/object.h"
@@ -264,4 +264,4 @@ TEST_SUITE("[PlaceholderScriptInstance]") {
 #undef MAKE_INSTANCE
 
 } //namespace TestPlaceholderScriptInstance
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

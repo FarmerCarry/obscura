@@ -109,7 +109,7 @@ public:
 		DUPLICATE_USE_INSTANTIATION = 8,
 		DUPLICATE_INTERNAL_STATE = 16,
 		DUPLICATE_DEFAULT = DUPLICATE_SIGNALS | DUPLICATE_GROUPS | DUPLICATE_SCRIPTS | DUPLICATE_USE_INSTANTIATION,
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		DUPLICATE_FROM_EDITOR = 32,
 #endif
 	};
@@ -365,7 +365,7 @@ private:
 	Variant _call_thread_safe_bind(const Variant **p_args, int p_argcount, Callable::CallError &r_error);
 
 	// Editor only signal to keep the SceneTreeEditor in sync.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void _emit_editor_state_changed();
 #else
 	void _emit_editor_state_changed() {}
@@ -635,7 +635,7 @@ public:
 	bool is_editable_instance(const Node *p_node) const;
 	Node *get_deepest_editable_node(Node *p_start_node) const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void set_property_pinned(const String &p_property, bool p_pinned);
 	bool is_property_pinned(const StringName &p_property) const;
 	virtual StringName get_property_store_alias(const StringName &p_property) const;
@@ -730,7 +730,7 @@ public:
 	virtual PackedStringArray get_accessibility_configuration_warnings() const;
 
 	Node *duplicate(int p_flags = DUPLICATE_GROUPS | DUPLICATE_SIGNALS | DUPLICATE_SCRIPTS) const;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Node *duplicate_from_editor(HashMap<const Node *, Node *> &r_duplimap) const;
 	Node *duplicate_from_editor(HashMap<const Node *, Node *> &r_duplimap, Node *p_scene_root, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_resource_remap) const;
 	void remap_node_resources(Node *p_node, Node *p_scene_root, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_resource_remap) const;
@@ -777,7 +777,7 @@ public:
 	static void print_orphan_nodes();
 	static TypedArray<int> get_orphan_node_ids();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	String validate_child_name(Node *p_child);
 	String prevalidate_child_name(Node *p_child, StringName p_name);
 	void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;

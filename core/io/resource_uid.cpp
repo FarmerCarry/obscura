@@ -190,7 +190,7 @@ String ResourceUID::get_id_path(ID p_id) const {
 	MutexLock l(mutex);
 	const ResourceUID::Cache *cache = unique_ids.getptr(p_id);
 
-#if TOOLS_ENABLED
+#if AUTHORING_ENABLED
 	if (!cache) {
 		const ResourceUID::Cache *copy_cache = unique_ids_copy.getptr(p_id);
 		if (copy_cache) {
@@ -425,7 +425,7 @@ void ResourceUID::clear() {
 	changed = false;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void ResourceUID::copy_and_clear_cache() {
 	MutexLock l(mutex);
 	cache_entries = 0;

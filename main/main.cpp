@@ -117,6 +117,11 @@
 #include "tests/test_main.h"
 #endif
 
+#ifdef AUTHORING_ENABLED
+#include "authoring/core/authoring_host.h"
+#include "authoring/register_authoring_types.h"
+#endif // AUTHORING_ENABLED
+
 #ifdef TOOLS_ENABLED
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_node.h"
@@ -794,12 +799,21 @@ Error Main::test_setup() {
 	initialize_modules(MODULE_INITIALIZATION_LEVEL_SCENE);
 	GDExtensionManager::get_singleton()->initialize_extensions(GDExtension::INITIALIZATION_LEVEL_SCENE);
 
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED)
 	ClassDB::set_current_api(ClassDB::API_EDITOR);
 	register_editor_types();
 
 	initialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
 	GDExtensionManager::get_singleton()->initialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
+
+	ClassDB::set_current_api(ClassDB::API_CORE);
+#elif defined(AUTHORING_ENABLED)
+	ClassDB::set_current_api(ClassDB::API_EDITOR);
+	register_authoring_types();
+
+	initialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
+	GDExtensionManager::get_singleton()->initialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
+	AuthoringHost::run_init_callbacks();
 
 	ClassDB::set_current_api(ClassDB::API_CORE);
 #endif
@@ -858,10 +872,14 @@ void Main::test_cleanup() {
 	ResourceSaver::remove_custom_savers();
 	PropertyListHelper::clear_base_helpers();
 
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED)
 	GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
 	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
 	unregister_editor_types();
+#elif defined(AUTHORING_ENABLED)
+	GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
+	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
+	unregister_authoring_types();
 #endif
 
 	GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_SCENE);
@@ -992,7 +1010,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 
 	CoreGlobals::print_ready = true;
 
-#if !defined(OVERRIDE_PATH_ENABLED) && !defined(TOOLS_ENABLED)
+#if !defined(OVERRIDE_PATH_ENABLED) && !defined(AUTHORING_ENABLED)
 	String old_cwd = OS::get_singleton()->get_cwd();
 #if defined(MACOS_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
 	String new_cwd = OS::get_singleton()->get_bundle_resource_dir();
@@ -1463,11 +1481,24 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 
-		} else if (arg == "--headless") { // enable headless mode (no audio, no rendering).
+		} else if (arg == "--headless") { // enable headless mode (no audio, windowless display).
 
 			audio_driver = NULL_AUDIO_DRIVER;
 			display_driver = NULL_DISPLAY_DRIVER;
 
+#ifdef AUTHORING_ENABLED
+		} else if (arg == "--authoring-stdio" || arg == "--daemon-stdio" || arg == "--daemon" || arg == "--authoring-daemon") {
+			// Handled early by AuthoringStdoutIsolation and daemon runtime; consume so it does not enter main_args.
+			audio_driver = NULL_AUDIO_DRIVER;
+			display_driver = NULL_DISPLAY_DRIVER;
+		} else if (arg == "--exec" || arg == "--exec-file") {
+			// Consume one-shot authoring command argument so it does not enter main_args.
+			audio_driver = NULL_AUDIO_DRIVER;
+			display_driver = NULL_DISPLAY_DRIVER;
+			if (N) {
+				N = N->next();
+			}
+#endif
 		} else if (arg == "--embedded") { // Enable embedded mode.
 #ifdef MACOS_ENABLED
 			display_driver = EMBEDDED_DISPLAY_DRIVER;
@@ -2093,11 +2124,13 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		found_project = true;
 #endif
 	} else {
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED)
+		editor = false;
+#elif defined(AUTHORING_ENABLED)
 		editor = false;
 #else
 		String error_msg = "Error: Couldn't load project data at path \"" + (project_path == "." ? OS::get_singleton()->get_cwd() : project_path) + "\". Is the .pck file missing?\n\n";
-#if !defined(OVERRIDE_PATH_ENABLED) && !defined(TOOLS_ENABLED)
+#if !defined(OVERRIDE_PATH_ENABLED) && !defined(AUTHORING_ENABLED)
 		String exec_path = OS::get_singleton()->get_executable_path();
 		String exec_basename = exec_path.get_file().get_basename();
 
@@ -2341,14 +2374,16 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	}
 
 	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED)
 		if (!editor && !project_manager) {
+#elif defined(AUTHORING_ENABLED)
+		if (!editor && !project_manager && quit_after == 0) {
 #endif
 			const String error_msg = "Error: Can't run project: no main scene defined in the project.\n";
 			OS::get_singleton()->print("%s", error_msg.utf8().get_data());
 			OS::get_singleton()->alert(error_msg);
 			goto error;
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED) || defined(AUTHORING_ENABLED)
 		}
 #endif
 	}
@@ -2660,6 +2695,19 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method", PROPERTY_HINT_ENUM, renderer_hints), default_renderer);
 	GLOBAL_DEF_RST_BASIC("rendering/renderer/rendering_method.mobile", default_renderer_mobile);
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method.web", PROPERTY_HINT_ENUM, "gl_compatibility"), "gl_compatibility"); // This is a bit of a hack until we have WebGPU support.
+
+#ifdef AUTHORING_ENABLED
+	if (display_driver.is_empty()) {
+		display_driver = NULL_DISPLAY_DRIVER;
+	}
+#endif
+
+	// When headless display driver is selected and no rendering driver/method was explicitly requested on CLI,
+	// default to dummy for fast non-GPU boot; if --rendering-driver vulkan|d3d12 was specified, preserve it!
+	if (display_driver == NULL_DISPLAY_DRIVER && rendering_driver.is_empty() && rendering_method.is_empty()) {
+		rendering_driver = "dummy";
+		rendering_method = "dummy";
+	}
 
 	// Default to ProjectSettings default if nothing set on the command line.
 	if (rendering_method.is_empty()) {
@@ -3415,7 +3463,7 @@ Error Main::setup2(bool p_show_boot_logo) {
 		Error err;
 		String rendering_driver = OS::get_singleton()->get_current_rendering_driver_name();
 		display_server = DisplayServer::create(display_driver_idx, rendering_driver, window_mode, window_vsync_mode, window_flags, window_position, window_size, init_screen, context, init_embed_parent_window_id, err);
-		if (err != OK || display_server == nullptr) {
+		if ((err != OK || display_server == nullptr) && display_driver != NULL_DISPLAY_DRIVER) {
 			String last_name = DisplayServer::get_create_function_name(display_driver_idx);
 
 			// We can't use this display server, try other ones as fallback.
@@ -3851,7 +3899,7 @@ Error Main::setup2(bool p_show_boot_logo) {
 	}
 	OS::get_singleton()->benchmark_end_measure("Startup", "Scene");
 
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED)
 	ClassDB::set_current_api(ClassDB::API_EDITOR);
 	register_editor_types();
 
@@ -3865,7 +3913,21 @@ Error Main::setup2(bool p_show_boot_logo) {
 	}
 
 	ClassDB::set_current_api(ClassDB::API_CORE);
+#elif defined(AUTHORING_ENABLED)
+	ClassDB::set_current_api(ClassDB::API_EDITOR);
+	register_authoring_types();
 
+	{
+		OS::get_singleton()->benchmark_begin_measure("Authoring", "Modules and Extensions");
+
+		initialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
+		GDExtensionManager::get_singleton()->initialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
+		AuthoringHost::run_init_callbacks();
+
+		OS::get_singleton()->benchmark_end_measure("Authoring", "Modules and Extensions");
+	}
+
+	ClassDB::set_current_api(ClassDB::API_CORE);
 #endif
 
 	MAIN_PRINT("Main: Load Platforms");
@@ -3965,10 +4027,10 @@ void Main::setup_boot_logo() {
 	GodotProfileZone("setup_boot_logo");
 	MAIN_PRINT("Main: Load Boot Image");
 
-#if !defined(TOOLS_ENABLED) && defined(WEB_ENABLED)
+#if !defined(AUTHORING_ENABLED) && defined(WEB_ENABLED)
 	bool show_logo = false;
 #else
-	bool show_logo = true;
+	bool show_logo = DisplayServer::get_singleton() && DisplayServer::get_singleton()->can_any_window_draw();
 #endif
 
 	if (show_logo) { //boot logo!
@@ -4363,7 +4425,7 @@ int Main::start() {
 #endif // TOOLS_ENABLED
 
 #if defined(OVERRIDE_PATH_ENABLED)
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 	bool disable_override = GLOBAL_GET("application/config/disable_project_settings_override");
 	if (disable_override) {
 		script = String();
@@ -4814,7 +4876,7 @@ int Main::start() {
 				sml->add_current_scene(scene);
 
 #ifdef MACOS_ENABLED
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 				if ((FileAccess::exists(OS::get_singleton()->get_bundle_resource_dir().path_join("Assets.car")) && !OS::get_singleton()->get_bundle_icon_name().is_empty()) || (!OS::get_singleton()->get_bundle_icon_path().is_empty())) {
 					has_icon = true; // Bundle has embedded icon, do not override with project icon.
 				}
@@ -5338,10 +5400,14 @@ void Main::cleanup(bool p_force) {
 	}
 #endif // XR_DISABLED
 
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED)
 	GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
 	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
 	unregister_editor_types();
+#elif defined(AUTHORING_ENABLED)
+	GDExtensionManager::get_singleton()->deinitialize_extensions(GDExtension::INITIALIZATION_LEVEL_EDITOR);
+	uninitialize_modules(MODULE_INITIALIZATION_LEVEL_EDITOR);
+	unregister_authoring_types();
 #endif
 
 	ImageLoader::cleanup();

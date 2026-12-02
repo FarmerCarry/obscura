@@ -42,6 +42,7 @@ Copyright (c) 2012 Brandon Pelfrey
 #endif
 #include <atomic>
 #include <condition_variable>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 #include <assert.h>

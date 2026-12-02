@@ -45,9 +45,9 @@ struct Transform2D;
 class Control : public CanvasItem {
 	GDCLASS(Control, CanvasItem);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool saving = false;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 public:
 	static constexpr AncestralClass static_ancestral_class = AncestralClass::CONTROL;
@@ -551,9 +551,9 @@ public:
 
 	PackedStringArray get_configuration_warnings() const override;
 	PackedStringArray get_accessibility_configuration_warnings() const override;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
-#endif //TOOLS_ENABLED
+#endif //AUTHORING_ENABLED
 
 	virtual bool is_text_field() const;
 
@@ -835,9 +835,9 @@ public:
 	Ref<AudioStream> get_theme_sound(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	Variant get_theme_item(Theme::DataType p_data_type, const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	Variant get_used_theme_item(const String &p_full_name, const StringName &p_theme_type = StringName()) const;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Ref<Texture2D> get_editor_theme_icon(const StringName &p_name) const;
-#endif //TOOLS_ENABLED
+#endif //AUTHORING_ENABLED
 
 	bool has_theme_icon_override(const StringName &p_name) const;
 	bool has_theme_stylebox_override(const StringName &p_name) const;

@@ -30,6 +30,10 @@
 
 #include "logger.h"
 
+#ifdef AUTHORING_ENABLED
+#include "authoring/core/stdout_isolation.h"
+#endif
+
 #include "core/core_globals.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -215,6 +219,16 @@ void StdLogger::logv(const char *p_format, va_list p_list, bool p_err) {
 		return;
 	}
 
+#ifdef AUTHORING_ENABLED
+	if (AuthoringStdoutIsolation::is_isolated()) {
+		vfprintf(stderr, p_format, p_list);
+		if (p_err || _flush_stdout_on_print) {
+			fflush(stderr);
+		}
+		return;
+	}
+#endif
+
 	if (p_err) {
 		vfprintf(stderr, p_format, p_list);
 	} else {
@@ -236,6 +250,15 @@ void CompositeLogger::logv(const char *p_format, va_list p_list, bool p_err) {
 		return;
 	}
 
+#ifdef AUTHORING_ENABLED
+	if (AuthoringStdoutIsolation::is_isolated()) {
+		va_list capture_copy;
+		va_copy(capture_copy, p_list);
+		AuthoringStdoutIsolation::capture_log_formatted(p_format, capture_copy, p_err);
+		va_end(capture_copy);
+	}
+#endif
+
 	for (int i = 0; i < loggers.size(); ++i) {
 		va_list list_copy;
 		va_copy(list_copy, p_list);
@@ -248,6 +271,19 @@ void CompositeLogger::log_error(const char *p_function, const char *p_file, int 
 	if (!should_log(true)) {
 		return;
 	}
+
+#ifdef AUTHORING_ENABLED
+	if (AuthoringStdoutIsolation::is_isolated()) {
+		const char *err_type = error_type_string(p_type);
+		const char *err_details = (p_rationale && *p_rationale) ? p_rationale : (p_code ? p_code : "");
+		char err_buf[1024];
+		int err_len = snprintf(err_buf, sizeof(err_buf), "%s: %s (at %s %s:%i)", err_type, err_details, p_function ? p_function : "", p_file ? p_file : "", p_line);
+		if (err_len > 0) {
+			size_t copy_len = (static_cast<size_t>(err_len) < sizeof(err_buf)) ? static_cast<size_t>(err_len) : (sizeof(err_buf) - 1);
+			AuthoringStdoutIsolation::capture_log(err_buf, copy_len, true);
+		}
+	}
+#endif
 
 	for (int i = 0; i < loggers.size(); ++i) {
 		loggers[i]->log_error(p_function, p_file, p_line, p_code, p_rationale, p_editor_notify, p_type, p_script_backtraces);

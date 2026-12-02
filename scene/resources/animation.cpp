@@ -337,14 +337,14 @@ bool Animation::_set(const StringName &p_name, const Variant &p_value) {
 				ERR_FAIL_COND_V(!d.has("points"), false);
 				Vector<real_t> times = d["times"];
 				Vector<real_t> values = d["points"];
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				Vector<int> handle_modes;
 				if (d.has("handle_modes")) {
 					handle_modes = d["handle_modes"];
 				} else {
 					handle_modes.resize_initialized(times.size());
 				}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 				ERR_FAIL_COND_V(times.size() * 5 != values.size(), false);
 
@@ -353,9 +353,9 @@ bool Animation::_set(const StringName &p_name, const Variant &p_value) {
 
 					const real_t *rt = times.ptr();
 					const real_t *rv = values.ptr();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					const int *rh = handle_modes.ptr();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 					bt->values.resize(valcount);
 
@@ -367,9 +367,9 @@ bool Animation::_set(const StringName &p_name, const Variant &p_value) {
 						bt->values[i].value.in_handle.y = rv[i * 5 + 2];
 						bt->values[i].value.out_handle.x = rv[i * 5 + 3];
 						bt->values[i].value.out_handle.y = rv[i * 5 + 4];
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 						bt->values[i].value.handle_mode = static_cast<HandleMode>(rh[i]);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 					}
 				}
 
@@ -760,11 +760,11 @@ bool Animation::_get(const StringName &p_name, Variant &r_ret) const {
 				real_t *wti = key_times.ptrw();
 				real_t *wpo = key_points.ptrw();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				Vector<int> handle_modes;
 				handle_modes.resize(kk);
 				int *whm = handle_modes.ptrw();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 				int idx = 0;
 
@@ -777,17 +777,17 @@ bool Animation::_get(const StringName &p_name, Variant &r_ret) const {
 					wpo[idx * 5 + 2] = vls[i].value.in_handle.y;
 					wpo[idx * 5 + 3] = vls[i].value.out_handle.x;
 					wpo[idx * 5 + 4] = vls[i].value.out_handle.y;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					whm[idx] = static_cast<int>(vls[i].value.handle_mode);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 					idx++;
 				}
 
 				d["times"] = key_times;
 				d["points"] = key_points;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				d["handle_modes"] = handle_modes;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 				r_ret = d;
 
@@ -3528,7 +3528,7 @@ void Animation::bezier_track_set_key_in_handle(int p_track, int p_index, const V
 	}
 	bt->values[p_index].value.in_handle = in_handle;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (bt->values[p_index].value.handle_mode == HANDLE_MODE_LINEAR) {
 		bt->values[p_index].value.in_handle = Vector2();
 		bt->values[p_index].value.out_handle = Vector2();
@@ -3543,7 +3543,7 @@ void Animation::bezier_track_set_key_in_handle(int p_track, int p_index, const V
 	} else if (bt->values[p_index].value.handle_mode == HANDLE_MODE_MIRRORED) {
 		bt->values[p_index].value.out_handle = -in_handle;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	emit_changed();
 }
@@ -3563,7 +3563,7 @@ void Animation::bezier_track_set_key_out_handle(int p_track, int p_index, const 
 	}
 	bt->values[p_index].value.out_handle = out_handle;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (bt->values[p_index].value.handle_mode == HANDLE_MODE_LINEAR) {
 		bt->values[p_index].value.in_handle = Vector2();
 		bt->values[p_index].value.out_handle = Vector2();
@@ -3578,7 +3578,7 @@ void Animation::bezier_track_set_key_out_handle(int p_track, int p_index, const 
 	} else if (bt->values[p_index].value.handle_mode == HANDLE_MODE_MIRRORED) {
 		bt->values[p_index].value.in_handle = -out_handle;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	emit_changed();
 }
@@ -3619,7 +3619,7 @@ Vector2 Animation::bezier_track_get_key_out_handle(int p_track, int p_index) con
 	return bt->values[p_index].value.out_handle;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void Animation::bezier_track_set_key_handle_mode(int p_track, int p_index, HandleMode p_mode, HandleSetMode p_set_mode) {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_track, tracks.size());
 	Track *t = tracks[p_track];
@@ -3737,7 +3737,7 @@ bool Animation::bezier_track_calculate_handles(float p_time, float p_prev_time, 
 	return true;
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 real_t Animation::bezier_track_interpolate(int p_track, double p_time) const {
 	//this uses a different interpolation scheme

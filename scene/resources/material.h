@@ -109,7 +109,7 @@ protected:
 
 	static void _bind_methods();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 

@@ -223,4 +223,6 @@ public:
 	virtual ~RenderingContextDriverVulkan() override;
 };
 
+RenderingContextDriver *rendering_context_driver_vulkan_create();
+
 #endif // VULKAN_ENABLED

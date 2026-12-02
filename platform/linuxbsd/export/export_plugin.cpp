@@ -37,12 +37,11 @@
 #include "core/io/file_access.h"
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/themes/editor_scale.h"
 
 #include "modules/svg/image_loader_svg.h"
 
@@ -646,14 +645,14 @@ Error EditorExportPlatformLinuxBSD::run(const Ref<EditorExportPreset> &p_preset,
 		return OK;
 	}
 
-	EditorProgress ep("run", TTR("Running..."), 5);
+	AuthoringProgress ep("run", TTR("Running..."), 5);
 
 	const String dest = EditorPaths::get_singleton()->get_temp_dir().path_join("linuxbsd");
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	if (!da->dir_exists(dest)) {
 		Error err = da->make_dir_recursive(dest);
 		if (err != OK) {
-			EditorNode::get_singleton()->show_warning(TTR("Could not create temp directory:") + "\n" + dest);
+			AuthoringHost::add_warning(TTR("Could not create temp directory:") + "\n" + dest);
 			return err;
 		}
 	}
@@ -787,21 +786,4 @@ Error EditorExportPlatformLinuxBSD::run(const Ref<EditorExportPreset> &p_preset,
 }
 
 void EditorExportPlatformLinuxBSD::initialize() {
-	if (EditorNode::get_singleton()) {
-		Ref<Image> img = memnew(Image);
-		const bool upsample = !Math::is_equal_approx(Math::round(EDSCALE), EDSCALE);
-
-		ImageLoaderSVG::create_image_from_string(img, _linuxbsd_logo_svg, EDSCALE, upsample, HashMap<Color, Color>());
-		set_logo(ImageTexture::create_from_image(img));
-
-		ImageLoaderSVG::create_image_from_string(img, _linuxbsd_run_icon_svg, EDSCALE, upsample, HashMap<Color, Color>());
-		run_icon = ImageTexture::create_from_image(img);
-
-		Ref<Theme> theme = EditorNode::get_singleton()->get_editor_theme();
-		if (theme.is_valid()) {
-			stop_icon = theme->get_icon(SNAME("Stop"), EditorStringName(EditorIcons));
-		} else {
-			stop_icon.instantiate();
-		}
-	}
 }

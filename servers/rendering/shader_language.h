@@ -40,7 +40,7 @@
 #include "core/typedefs.h"
 #include "core/variant/variant.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/object/editor_language.h"
 #endif
 
@@ -1284,7 +1284,7 @@ public:
 	};
 
 	Error compile(const String &p_code, const ShaderCompileInfo &p_info);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Error complete(const String &p_code, const ShaderCompileInfo &p_info, List<EditorLanguage::CompletionOption> *r_options, String &r_call_hint);
 #endif
 

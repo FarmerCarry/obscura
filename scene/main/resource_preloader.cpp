@@ -92,7 +92,7 @@ void ResourcePreloader::add_resource(const StringName &p_name, const Ref<Resourc
 		add_resource(new_name, p_resource);
 	} else {
 		resources[p_name] = p_resource;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		emit_signal("_resource_changed");
 #endif
 	}
@@ -101,7 +101,7 @@ void ResourcePreloader::add_resource(const StringName &p_name, const Ref<Resourc
 void ResourcePreloader::remove_resource(const StringName &p_name) {
 	ERR_FAIL_COND(!resources.has(p_name));
 	if (resources.erase(p_name)) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		emit_signal("_resource_changed");
 #endif
 	}
@@ -156,7 +156,7 @@ void ResourcePreloader::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "resources", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_resources", "_get_resources");
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ADD_SIGNAL(MethodInfo("_resource_changed"));
 #endif
 }

@@ -34,7 +34,6 @@
 #include "core/io/xml_parser.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
-#include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/settings/editor_settings.h"
 

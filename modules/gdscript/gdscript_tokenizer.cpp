@@ -37,7 +37,7 @@
 #include "servers/text/text_server.h"
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/settings/editor_settings.h"
 #endif
 
@@ -1216,7 +1216,7 @@ void GDScriptTokenizerText::check_indent() {
 		}
 		if (_peek() == '#') {
 			// Comment. Advance to the next line.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			String comment;
 			while (_peek() != '\n' && !_is_at_end()) {
 				comment += _advance();
@@ -1226,7 +1226,7 @@ void GDScriptTokenizerText::check_indent() {
 			while (_peek() != '\n' && !_is_at_end()) {
 				_advance();
 			}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 			if (_is_at_end()) {
 				// Reached the end with an empty line, so just dedent as much as needed.
 				pending_indents -= indent_level();
@@ -1343,7 +1343,7 @@ void GDScriptTokenizerText::_skip_whitespace() {
 				break;
 			case '#': {
 				// Comment.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				String comment;
 				while (_peek() != '\n' && !_is_at_end()) {
 					comment += _advance();
@@ -1353,7 +1353,7 @@ void GDScriptTokenizerText::_skip_whitespace() {
 				while (_peek() != '\n' && !_is_at_end()) {
 					_advance();
 				}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 				if (_is_at_end()) {
 					return;
 				}
@@ -1652,11 +1652,11 @@ GDScriptTokenizer::Token GDScriptTokenizerText::scan() {
 }
 
 GDScriptTokenizerText::GDScriptTokenizerText() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (EditorSettings::get_singleton()) {
 		tab_size = EditorSettings::get_singleton()->get_setting("text_editor/behavior/indent/size");
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 #ifdef DEBUG_ENABLED
 	make_keyword_list();
 #endif // DEBUG_ENABLED

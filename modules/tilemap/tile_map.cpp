@@ -172,9 +172,9 @@ void TileMap::_notification(int p_what) {
 			// This is only executed when collision_animatable is enabled.
 
 			bool in_editor = false;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			in_editor = Engine::get_singleton()->is_editor_hint();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 			if (is_inside_tree() && collision_animatable && !in_editor) {
 				// Update transform on the physics tick when in animatable mode.
 				last_valid_transform = new_transform;
@@ -188,9 +188,9 @@ void TileMap::_notification(int p_what) {
 			// This is only executed when collision_animatable is enabled.
 
 			bool in_editor = false;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			in_editor = Engine::get_singleton()->is_editor_hint();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 			if (is_inside_tree() && collision_animatable && !in_editor) {
 				// Store last valid transform.
@@ -620,12 +620,12 @@ void TileMap::fix_invalid_tiles() {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 TileMapLayer *TileMap::duplicate_layer_from_internal(int p_layer) {
 	ERR_FAIL_INDEX_V(p_layer, (int)layers.size(), nullptr);
 	return Object::cast_to<TileMapLayer>(layers[p_layer]->duplicate(DUPLICATE_USE_INSTANTIATION | DUPLICATE_FROM_EDITOR));
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 void TileMap::clear_layer(int p_layer) {
 	TILEMAP_CALL_FOR_LAYER(p_layer, clear)

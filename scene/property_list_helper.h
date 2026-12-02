@@ -97,7 +97,7 @@ public:
 	bool property_can_revert(const String &p_property) const;
 	bool property_get_revert(const String &p_property, Variant &r_value) const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void documentation_get_property_list(List<PropertyInfo> *r_list) const;
 	bool documentation_has_property(const String &p_property) const;
 	Variant documentation_get_default_value(const String &p_property) const;

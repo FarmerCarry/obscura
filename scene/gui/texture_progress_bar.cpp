@@ -548,7 +548,7 @@ void TextureProgressBar::_notification(int p_what) {
 							break;
 					}
 				}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				// Draw a reference cross for radial modes.
 				if (is_radial_mode && is_part_of_edited_scene()) {
 					Point2 p;

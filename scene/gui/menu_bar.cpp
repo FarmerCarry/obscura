@@ -215,7 +215,7 @@ void MenuBar::_popup_visibility_changed(bool p_visible) {
 }
 
 bool MenuBar::is_native_menu() const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		return false;
 	}
@@ -225,7 +225,7 @@ bool MenuBar::is_native_menu() const {
 }
 
 void MenuBar::bind_global_menu() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		return;
 	}

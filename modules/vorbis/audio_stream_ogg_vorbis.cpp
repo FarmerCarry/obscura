@@ -465,7 +465,7 @@ void AudioStreamOggVorbis::maybe_update_info() {
 		String c = String::utf8(comment.user_comments[i]);
 		int equals = c.find_char('=');
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (equals == -1) {
 			WARN_PRINT(vformat(R"(Invalid comment in Ogg Vorbis file "%s", should contain '=': "%s".)", get_path(), c));
 			continue;

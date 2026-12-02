@@ -36,11 +36,10 @@
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
 #include "core/string/translation_server.h"
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/import/resource_importer_texture_settings.h"
-#include "editor/themes/editor_scale.h"
 #include "main/main.h"
 #include "servers/display/display_server.h"
 
@@ -52,7 +51,6 @@
 #include "core/object/callable_mp.h"
 #include "core/os/process_id.h"
 #include "editor/file_system/editor_paths.h"
-#include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #endif
 
@@ -1747,7 +1745,7 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 		export_project_only = false; // Skip for remote deploy.
 	}
 
-	EditorProgress ep("export", export_project_only ? TTR("Exporting for " + get_name() + " (Project Files Only)") : TTR("Exporting for " + get_name() + ""), export_project_only ? 2 : 5, true);
+	AuthoringProgress ep("export", export_project_only ? TTR("Exporting for " + get_name() + " (Project Files Only)") : TTR("Exporting for " + get_name() + ""), export_project_only ? 2 : 5, true);
 
 	String team_id = p_preset->get("application/app_store_team_id");
 	ERR_FAIL_COND_V_MSG(team_id.length() == 0, ERR_CANT_OPEN, "App Store Team ID not specified - cannot configure the project.");
@@ -2564,9 +2562,7 @@ bool EditorExportPlatformAppleEmbedded::has_valid_project_configuration(const Re
 	}
 
 	if (!ResourceImporterTextureSettings::should_import_etc2_astc()) {
-		if (EditorNode::is_cmdline_mode()) {
-			err += vformat(TTR("ETC2/ASTC texture compression is required for %s export. In the Project Settings, search for 'ETC2' in the search field, or enable 'Advanced Settings', and go to Rendering > Textures > VRAM Compression to enable 'Import ETC2 ASTC'."), get_name()) + "\n";
-		}
+		err += vformat(TTR("ETC2/ASTC texture compression is required for %s export."), get_name()) + "\n";
 		valid = false;
 	}
 
@@ -2587,20 +2583,7 @@ String EditorExportPlatformAppleEmbedded::get_options_tooltip() const {
 }
 
 Ref<Texture2D> EditorExportPlatformAppleEmbedded::get_option_icon(int p_index) const {
-	MutexLock lock(device_lock);
-
-	Ref<Texture2D> icon;
-	if (p_index >= 0 || p_index < devices.size()) {
-		Ref<Theme> theme = EditorNode::get_singleton()->get_editor_theme();
-		if (theme.is_valid()) {
-			if (devices[p_index].wifi) {
-				icon = theme->get_icon("IOSDeviceWireless", EditorStringName(EditorIcons));
-			} else {
-				icon = theme->get_icon("IOSDeviceWired", EditorStringName(EditorIcons));
-			}
-		}
-	}
-	return icon;
+	return Ref<Texture2D>();
 }
 
 String EditorExportPlatformAppleEmbedded::get_option_label(int p_index) const {
@@ -2947,7 +2930,7 @@ Error EditorExportPlatformAppleEmbedded::run(const Ref<EditorExportPreset> &p_pr
 
 	MutexLock lock(device_lock);
 
-	EditorProgress ep("run", vformat(TTR("Running on %s"), devices[p_device].name), 3);
+	AuthoringProgress ep("run", vformat(TTR("Running on %s"), devices[p_device].name), 3);
 
 	String id = "tmpexport." + uitos(OS::get_singleton()->get_unix_time());
 
@@ -2999,22 +2982,6 @@ Error EditorExportPlatformAppleEmbedded::run(const Ref<EditorExportPreset> &p_pr
 		cmd_args_list.push_back("--remote-debug");
 
 		cmd_args_list.push_back(get_debug_protocol() + host + ":" + String::num_int64(remote_port));
-
-		List<String> breakpoints;
-		ScriptEditor::get_singleton()->get_breakpoints(&breakpoints);
-
-		if (breakpoints.size()) {
-			cmd_args_list.push_back("--breakpoints");
-			String bpoints;
-			for (const List<String>::Element *E = breakpoints.front(); E; E = E->next()) {
-				bpoints += E->get().replace(" ", "%20");
-				if (E->next()) {
-					bpoints += ",";
-				}
-			}
-
-			cmd_args_list.push_back(bpoints);
-		}
 	}
 
 	if (p_debug_flags.has_flag(DEBUG_FLAG_VIEW_COLLISIONS)) {
@@ -3125,15 +3092,6 @@ Error EditorExportPlatformAppleEmbedded::run(const Ref<EditorExportPreset> &p_pr
 }
 
 void EditorExportPlatformAppleEmbedded::_initialize(const char *p_platform_logo_svg, const char *p_run_icon_svg) {
-	Ref<Image> img = memnew(Image);
-	const bool upsample = !Math::is_equal_approx(Math::round(EDSCALE), EDSCALE);
-
-	ImageLoaderSVG::create_image_from_string(img, p_platform_logo_svg, EDSCALE, upsample, HashMap<Color, Color>());
-	logo = ImageTexture::create_from_image(img);
-
-	ImageLoaderSVG::create_image_from_string(img, p_run_icon_svg, EDSCALE, upsample, HashMap<Color, Color>());
-	run_icon = ImageTexture::create_from_image(img);
-
 	plugins_changed.set();
 	devices_changed.set();
 #ifdef MACOS_ENABLED

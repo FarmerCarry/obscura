@@ -30,7 +30,7 @@
 
 #pragma once
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "core/math/static_raycaster.h"
 
@@ -63,4 +63,4 @@ public:
 	~StaticRaycasterEmbree();
 };
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

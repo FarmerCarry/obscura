@@ -41,7 +41,7 @@
 #include "core/object/class_db.h"
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "../editor/hostfxr_resolver.h"
 #include "../editor/semver.h"
 #endif
@@ -57,7 +57,7 @@
 #include <dlfcn.h>
 #endif
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 #ifdef ANDROID_ENABLED
 #include "../thirdparty/mono_delegates.h"
 #endif
@@ -71,7 +71,7 @@ hostfxr_initialize_for_runtime_config_fn hostfxr_initialize_for_runtime_config =
 hostfxr_get_runtime_delegate_fn hostfxr_get_runtime_delegate = nullptr;
 hostfxr_close_fn hostfxr_close = nullptr;
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 typedef int(CORECLR_DELEGATE_CALLTYPE *coreclr_create_delegate_fn)(void *hostHandle, unsigned int domainId, const char *entryPointAssemblyName, const char *entryPointTypeName, const char *entryPointMethodName, void **delegate);
 typedef int(CORECLR_DELEGATE_CALLTYPE *coreclr_initialize_fn)(const char *exePath, const char *appDomainFriendlyName, int propertyCount, const char **propertyKeys, const char **propertyValues, void **hostHandle, unsigned int *domainId);
 
@@ -109,7 +109,7 @@ const char_t *get_data(const HostFxrCharString &p_char_str) {
 	return (const char_t *)p_char_str.get_data();
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 bool try_get_dotnet_root_from_command_line(String &r_dotnet_root) {
 	String pipe;
 	List<String> args;
@@ -164,7 +164,7 @@ bool try_get_dotnet_root_from_command_line(String &r_dotnet_root) {
 #endif
 
 String find_hostfxr() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	String dotnet_root;
 	String fxr_path;
 	if (godotsharp::hostfxr_resolver::try_get_path(dotnet_root, fxr_path)) {
@@ -208,7 +208,7 @@ String find_hostfxr() {
 #endif
 }
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 String find_monosgen() {
 #if defined(ANDROID_ENABLED)
 	// Android includes all native libraries in the libs directory of the APK
@@ -298,7 +298,7 @@ bool load_hostfxr(void *&r_hostfxr_dll_handle) {
 			hostfxr_close);
 }
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 bool load_coreclr(void *&r_coreclr_dll_handle) {
 	String coreclr_path = find_coreclr();
 
@@ -361,7 +361,7 @@ bool load_coreclr(void *&r_coreclr_dll_handle) {
 }
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 load_assembly_and_get_function_pointer_fn initialize_hostfxr_for_config(const char_t *p_config_path) {
 	hostfxr_handle cxt = nullptr;
 	int rc = hostfxr_initialize_for_runtime_config(p_config_path, nullptr, &cxt);
@@ -422,13 +422,13 @@ load_assembly_and_get_function_pointer_fn initialize_hostfxr_self_contained(
 }
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 using godot_plugins_initialize_fn = bool (*)(void *, bool, gdmono::PluginCallbacks *, GDMonoCache::ManagedCallbacks *, const void **, int32_t);
 #else
 using godot_plugins_initialize_fn = bool (*)(void *, GDMonoCache::ManagedCallbacks *, const void **, int32_t);
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 godot_plugins_initialize_fn initialize_hostfxr_and_godot_plugins(bool &r_runtime_initialized) {
 	godot_plugins_initialize_fn godot_plugins_initialize = nullptr;
 
@@ -520,7 +520,7 @@ godot_plugins_initialize_fn try_load_native_aot_library(void *&r_aot_dll_handle)
 }
 #endif
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 #ifdef ANDROID_ENABLED
 MonoAssembly *load_assembly_from_pck(MonoAssemblyName *p_assembly_name, char **p_assemblies_path, void *p_user_data) {
 	constexpr bool ref_only = false;
@@ -611,7 +611,7 @@ godot_plugins_initialize_fn initialize_coreclr_and_godot_plugins(bool &r_runtime
 } // namespace
 
 bool GDMono::should_initialize() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// The editor always needs to initialize the .NET module for now.
 	return true;
 #else
@@ -655,7 +655,7 @@ void GDMono::initialize() {
 		godot_plugins_initialize = initialize_hostfxr_and_godot_plugins(runtime_initialized);
 		ERR_FAIL_NULL(godot_plugins_initialize);
 	} else {
-#if !defined(TOOLS_ENABLED)
+#if !defined(AUTHORING_ENABLED)
 		if (load_coreclr(coreclr_dll_handle)) {
 			godot_plugins_initialize = initialize_coreclr_and_godot_plugins(runtime_initialized);
 		} else {
@@ -689,7 +689,7 @@ void GDMono::initialize() {
 	godot_dll_handle = dlopen(nullptr, RTLD_NOW);
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	gdmono::PluginCallbacks plugin_callbacks_res;
 	bool init_ok = godot_plugins_initialize(godot_dll_handle,
 			Engine::get_singleton()->is_editor_hint(),
@@ -710,14 +710,14 @@ void GDMono::initialize() {
 
 	_on_core_api_assembly_loaded();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_try_load_project_assembly();
 #endif
 
 	initialized = true;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void GDMono::_try_load_project_assembly() {
 	if (Engine::get_singleton()->is_project_manager_hint()) {
 		return;
@@ -738,9 +738,9 @@ void GDMono::_init_godot_api_hashes() {
 #ifdef DEBUG_ENABLED
 	get_api_core_hash();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	get_api_editor_hash();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 #endif // DEBUG_ENABLED
 }
 
@@ -751,17 +751,17 @@ uint64_t GDMono::get_api_core_hash() {
 	}
 	return api_core_hash;
 }
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 uint64_t GDMono::get_api_editor_hash() {
 	if (api_editor_hash == 0) {
 		api_editor_hash = ClassDB::get_api_hash(ClassDB::API_EDITOR);
 	}
 	return api_editor_hash;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 bool GDMono::_load_project_assembly() {
 	String assembly_name = Path::get_csharp_project_name();
 

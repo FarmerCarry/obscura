@@ -43,7 +43,7 @@
 #include "core/os/os.h"
 #include "core/string/string_builder.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/settings/editor_settings.h"
 #endif
 
@@ -54,11 +54,11 @@ static void test_tokenizer(const String &p_code, const Vector<String> &p_lines) 
 	tokenizer.set_source_code(p_code);
 
 	int tab_size = 4;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (EditorSettings::get_singleton()) {
 		tab_size = EditorSettings::get_singleton()->get_setting("text_editor/behavior/indent/size");
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	String tab = String(" ").repeat(tab_size);
 
 	GDScriptTokenizer::Token current = tokenizer.scan();
@@ -136,11 +136,11 @@ static void test_tokenizer_buffer(const Vector<uint8_t> &p_buffer, const Vector<
 	tokenizer.set_code_buffer(p_buffer);
 
 	int tab_size = 4;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (EditorSettings::get_singleton()) {
 		tab_size = EditorSettings::get_singleton()->get_setting("text_editor/behavior/indent/size");
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	String tab = String(" ").repeat(tab_size);
 
 	GDScriptTokenizer::Token current = tokenizer.scan();
@@ -199,7 +199,7 @@ static void test_parser(const String &p_code, const String &p_script_path, const
 		}
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	GDScriptParser::TreePrinter printer;
 	printer.print_tree(parser);
 #endif
@@ -223,7 +223,7 @@ static void disassemble_function(const GDScriptFunction *p_func, const Vector<St
 	}
 
 	print_line(vformat("Function %s(%s)", p_func->get_name(), arg_string));
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	p_func->disassemble(p_lines);
 #endif
 	print_line("");

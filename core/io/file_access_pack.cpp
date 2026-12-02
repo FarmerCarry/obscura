@@ -330,7 +330,7 @@ bool PackedSourcePCK::try_open_pack(const String &p_path, bool p_replace_files, 
 		ERR_FAIL_COND_V_MSG(fae.is_null(), false, "Can't open encrypted pack directory.");
 
 		Vector<uint8_t> key;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (!p_decryption_key.is_empty()) {
 			ERR_FAIL_COND_V_MSG(p_decryption_key.size() != 32, false, "Decryption key must be 256-bit.");
 			constexpr uint8_t empty_key[32] = {};
@@ -529,7 +529,7 @@ FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFil
 	if (pf.bundle) {
 		String simplified_path = p_path.simplify_path();
 		String path_to_load = simplified_path;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (!pf.salt.is_empty()) {
 			path_to_load = pf.pack.get_base_dir().path_join((simplified_path + pf.salt).sha256_text());
 		} else {
@@ -558,7 +558,7 @@ FileAccessPack::FileAccessPack(const String &p_path, const PackedData::PackedFil
 		ERR_FAIL_COND_MSG(fae.is_null(), vformat(R"(Can't open encrypted pack-referenced file "%s" from pack "%s".)", p_path, pf.pack));
 
 		Vector<uint8_t> key;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (!p_decryption_key.is_empty()) {
 			ERR_FAIL_COND_MSG(p_decryption_key.size() != 32, "Decryption key must be 256-bit.");
 			constexpr uint8_t empty_key[32] = {};

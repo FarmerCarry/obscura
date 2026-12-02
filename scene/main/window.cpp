@@ -744,7 +744,7 @@ bool Window::is_embedded() const {
 
 bool Window::is_in_edited_scene_root() const {
 	ERR_READ_THREAD_GUARD_V(false);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	return is_part_of_edited_scene();
 #else
 	return false;
@@ -1968,7 +1968,7 @@ Rect2i Window::get_nonclient_area() const {
 DisplayServerEnums::WindowID Window::get_window_id() const {
 	ERR_READ_THREAD_GUARD_V(DisplayServerEnums::INVALID_WINDOW_ID);
 	if (get_embedder()) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (is_part_of_edited_scene()) {
 			return DisplayServerEnums::MAIN_WINDOW_ID;
 		}
@@ -3275,7 +3275,7 @@ Window::LayoutDirection Window::get_layout_direction() const {
 bool Window::is_layout_rtl() const {
 	ERR_READ_THREAD_GUARD_V(false);
 	if (layout_dir == LAYOUT_DIRECTION_INHERITED) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (is_part_of_edited_scene() && GLOBAL_GET_CACHED(bool, "internationalization/rendering/force_right_to_left_layout_direction")) {
 			return true;
 		}

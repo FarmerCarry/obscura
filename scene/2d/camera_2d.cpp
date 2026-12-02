@@ -70,7 +70,7 @@ void Camera2D::_update_scroll() {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void Camera2D::_project_settings_changed() {
 	if (screen_drawing_enabled) {
 		queue_redraw();
@@ -83,7 +83,7 @@ void Camera2D::_update_process_callback() {
 		set_process_internal(is_current());
 		set_physics_process_internal(is_current());
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (process_callback == CAMERA2D_PROCESS_IDLE) {
 			WARN_PRINT_ONCE("Camera2D overridden to physics process mode due to use of physics interpolation.");
 		}
@@ -288,7 +288,7 @@ void Camera2D::_ensure_update_interpolation_data() {
 
 void Camera2D::_notification(int p_what) {
 	switch (p_what) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		case NOTIFICATION_READY: {
 			if (is_part_of_edited_scene()) {
 				ProjectSettings::get_singleton()->connect(SNAME("settings_changed"), callable_mp(this, &Camera2D::_project_settings_changed));
@@ -386,7 +386,7 @@ void Camera2D::_notification(int p_what) {
 			callable_mp(this, &Camera2D::_reset_just_exited).call_deferred();
 		} break;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		case NOTIFICATION_DRAW: {
 			if (!is_inside_tree() || !is_part_of_edited_scene()) {
 				break;
@@ -847,7 +847,7 @@ Node *Camera2D::get_custom_viewport() const {
 
 void Camera2D::set_screen_drawing_enabled(bool p_enabled) {
 	screen_drawing_enabled = p_enabled;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	queue_redraw();
 #endif
 }
@@ -858,7 +858,7 @@ bool Camera2D::is_screen_drawing_enabled() const {
 
 void Camera2D::set_limit_drawing_enabled(bool p_enabled) {
 	limit_drawing_enabled = p_enabled;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	queue_redraw();
 #endif
 }
@@ -869,7 +869,7 @@ bool Camera2D::is_limit_drawing_enabled() const {
 
 void Camera2D::set_margin_drawing_enabled(bool p_enabled) {
 	margin_drawing_enabled = p_enabled;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	queue_redraw();
 #endif
 }

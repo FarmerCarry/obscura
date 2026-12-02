@@ -64,7 +64,7 @@ GDExtensionManager::LoadStatus GDExtensionManager::_load_extension_internal(cons
 }
 
 void GDExtensionManager::_finish_load_extension(const Ref<GDExtension> &p_extension) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Signals that a new extension is loaded so GDScript can register new class names.
 	emit_signal("extension_loaded", p_extension);
 #endif
@@ -79,7 +79,7 @@ void GDExtensionManager::_finish_load_extension(const Ref<GDExtension> &p_extens
 }
 
 GDExtensionManager::LoadStatus GDExtensionManager::_unload_extension_internal(const Ref<GDExtension> &p_extension) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Signals that a new extension is unloading so GDScript can unregister class names.
 	emit_signal("extension_unloading", p_extension);
 #endif
@@ -159,7 +159,7 @@ GDExtensionManager::LoadStatus GDExtensionManager::load_extension_with_loader(co
 }
 
 GDExtensionManager::LoadStatus GDExtensionManager::reload_extension(const String &p_path) {
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 	ERR_FAIL_V_MSG(LOAD_STATUS_FAILED, "GDExtensions can only be reloaded in an editor build.");
 #else
 	ERR_FAIL_COND_V_MSG(!Engine::get_singleton()->is_extension_reloading_enabled(), LOAD_STATUS_FAILED, "GDExtension reloading is disabled.");
@@ -296,7 +296,7 @@ void GDExtensionManager::deinitialize_extensions(GDExtension::InitializationLeve
 	level = int32_t(p_level) - 1;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void GDExtensionManager::track_instance_binding(void *p_token, Object *p_object) {
 	for (KeyValue<String, Ref<GDExtension>> &E : gdextension_map) {
 		if (E.value.ptr() == p_token) {
@@ -324,7 +324,7 @@ void GDExtensionManager::_reload_all_scripts() {
 		ScriptServer::get_language(i)->reload_all_scripts();
 	}
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 void GDExtensionManager::load_extensions() {
 	if (Engine::get_singleton()->is_recovery_mode_hint()) {
@@ -344,7 +344,7 @@ void GDExtensionManager::load_extensions() {
 }
 
 void GDExtensionManager::reload_extensions() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_recovery_mode_hint()) {
 		return;
 	}
@@ -408,7 +408,7 @@ bool GDExtensionManager::ensure_extensions_loaded(const HashSet<String> &p_exten
 	}
 
 	bool needs_restart = false;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool trigger_reload = false;
 #endif
 	for (const String &extension : extensions_added) {
@@ -416,7 +416,7 @@ bool GDExtensionManager::ensure_extensions_loaded(const HashSet<String> &p_exten
 		if (st == GDExtensionManager::LOAD_STATUS_NEEDS_RESTART) {
 			needs_restart = true;
 		}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (st == GDExtensionManager::LOAD_STATUS_OK) {
 			trigger_reload = true;
 		}
@@ -428,14 +428,14 @@ bool GDExtensionManager::ensure_extensions_loaded(const HashSet<String> &p_exten
 		if (st == GDExtensionManager::LOAD_STATUS_NEEDS_RESTART) {
 			needs_restart = true;
 		}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (st == GDExtensionManager::LOAD_STATUS_OK) {
 			trigger_reload = true;
 		}
 #endif
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (trigger_reload) {
 		// Emitting extensions_reloaded so EditorNode can reload Inspector and regenerate documentation.
 		emit_signal("extensions_reloaded");

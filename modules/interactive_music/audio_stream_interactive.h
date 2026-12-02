@@ -131,7 +131,7 @@ private:
 
 	HashSet<AudioStreamPlaybackInteractive *> playbacks;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 	mutable String stream_name_cache;
 	String _get_streams_hint() const;

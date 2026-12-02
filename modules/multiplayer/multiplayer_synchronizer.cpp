@@ -44,7 +44,7 @@ Object *MultiplayerSynchronizer::_get_prop_target(Object *p_obj, const NodePath 
 }
 
 void MultiplayerSynchronizer::_stop() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
@@ -58,7 +58,7 @@ void MultiplayerSynchronizer::_stop() {
 }
 
 void MultiplayerSynchronizer::_start() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
@@ -74,7 +74,7 @@ void MultiplayerSynchronizer::_start() {
 }
 
 void MultiplayerSynchronizer::_update_process() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
@@ -285,7 +285,7 @@ void MultiplayerSynchronizer::_bind_methods() {
 }
 
 void MultiplayerSynchronizer::_notification(int p_what) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
@@ -337,7 +337,7 @@ Ref<SceneReplicationConfig> MultiplayerSynchronizer::get_replication_config() {
 }
 
 void MultiplayerSynchronizer::update_visibility(int p_for_peer) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}

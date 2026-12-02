@@ -516,7 +516,7 @@ double AnimationNode::blend_input_ex(int p_input, double p_time, bool p_seek, bo
 	return nti.length - nti.position;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void AnimationNode::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	const String pf = p_function;
 	if (p_idx == 0) {
@@ -1131,7 +1131,7 @@ real_t AnimationTree::get_connection_activity(const StringName &p_path, int p_co
 }
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 String AnimationTree::get_editor_error_message() const {
 	if (!is_active()) {
 		return TTR("The AnimationTree is inactive.\nActivate it in the inspector to enable playback; check node warnings if activation fails.");

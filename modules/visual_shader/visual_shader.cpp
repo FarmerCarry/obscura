@@ -979,7 +979,7 @@ VisualShader::VaryingType VisualShader::get_varying_type(const String &p_name) {
 }
 
 void VisualShader::_set_preview_shader_parameter(const String &p_name, const Variant &p_value) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		if (p_value.get_type() == Variant::NIL) {
 			if (!preview_params.erase(p_name)) {
@@ -994,25 +994,25 @@ void VisualShader::_set_preview_shader_parameter(const String &p_name, const Var
 		}
 		emit_changed();
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 Variant VisualShader::_get_preview_shader_parameter(const String &p_name) const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		ERR_FAIL_COND_V(!preview_params.has(p_name), Variant());
 		return preview_params.get(p_name);
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	return Variant();
 }
 
 bool VisualShader::_has_preview_shader_parameter(const String &p_name) const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return preview_params.has(p_name);
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	return false;
 }
 
@@ -1459,7 +1459,7 @@ bool VisualShader::_set(const StringName &p_name, const Variant &p_value) {
 		_queue_update();
 		return true;
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	else if (prop_name.begins_with("preview_params/") && Engine::get_singleton()->is_editor_hint()) {
 		String param_name = prop_name.get_slicec('/', 1);
 		Variant value = VariantUtilityFunctions::str_to_var(p_value);
@@ -1570,7 +1570,7 @@ bool VisualShader::_get(const StringName &p_name, Variant &r_ret) const {
 		}
 		return true;
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	else if (prop_name.begins_with("preview_params/") && Engine::get_singleton()->is_editor_hint()) {
 		String param_name = prop_name.get_slicec('/', 1);
 		if (preview_params.has(param_name)) {
@@ -1580,7 +1580,7 @@ bool VisualShader::_get(const StringName &p_name, Variant &r_ret) const {
 		}
 		return true;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	else if (prop_name.begins_with("nodes/")) {
 		String typestr = prop_name.get_slicec('/', 1);
 		Type type = TYPE_VERTEX;
@@ -1747,13 +1747,13 @@ void VisualShader::_get_property_list(List<PropertyInfo> *p_list) const {
 		p_list->push_back(PropertyInfo(Variant::STRING, vformat("%s/%s", "varyings", E.key), PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR));
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		for (const KeyValue<String, Variant> &E : preview_params) {
 			p_list->push_back(PropertyInfo(Variant::STRING, vformat("%s/%s", "preview_params", E.key), PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR));
 		}
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	for (int i = 0; i < TYPE_MAX; i++) {
 		for (const KeyValue<int, ShaderGraph::Node> &E : graph[i]->get_nodes()) {

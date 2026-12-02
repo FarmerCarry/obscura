@@ -145,7 +145,7 @@ public:
 	static double get_roll_angle(const Quaternion &p_rotation, const Vector3 &p_roll_axis);
 	static Vector3 get_projected_normal(const Vector3 &p_a, const Vector3 &p_b, const Vector3 &p_point);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual bool is_processed_on_saving() const { return false; }
 #endif
 

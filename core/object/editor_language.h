@@ -31,7 +31,7 @@
 #pragma once
 
 // TODO: This file resides in `core/` while migrating `ScriptLanguage` features to prevent `editor/` includes in core. It should be moved to `editor/` when those includes are not needed anymore.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "core/object/script_language.h"
 
@@ -235,4 +235,4 @@ public:
 	virtual ~EditorLanguage() = default;
 };
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

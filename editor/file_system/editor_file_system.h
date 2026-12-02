@@ -42,7 +42,7 @@
 class ResourceFormatImporter;
 class FileAccess;
 
-struct EditorProgressBG;
+struct AuthoringProgressBG;
 class EditorFileSystemDirectory : public Object {
 	GDCLASS(EditorFileSystemDirectory, Object);
 
@@ -232,7 +232,7 @@ class EditorFileSystem : public Node {
 	struct ScanProgress {
 		float hi = 0;
 		int current = 0;
-		EditorProgressBG *progress = nullptr;
+		AuthoringProgressBG *progress = nullptr;
 		void increment();
 	};
 

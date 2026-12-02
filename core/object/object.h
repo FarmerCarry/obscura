@@ -53,7 +53,7 @@
 #define ADD_SUBGROUP_INDENT(m_name, m_prefix, m_depth) ::ClassDB::add_property_subgroup(get_class_static(), m_name, m_prefix, m_depth)
 #define ADD_LINKED_PROPERTY(m_property, m_linked_property) ::ClassDB::add_linked_property(get_class_static(), m_property, m_linked_property)
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #define ADD_CLASS_DEPENDENCY(m_class) ::ClassDB::add_class_dependency(get_class_static(), m_class)
 #else
 #define ADD_CLASS_DEPENDENCY(m_class)
@@ -82,7 +82,7 @@ struct ObjectGDExtension {
 	bool is_virtual = false;
 	bool is_abstract = false;
 	bool is_exposed = true;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool is_runtime = false;
 	bool is_placeholder = false;
 #endif
@@ -123,7 +123,7 @@ struct ObjectGDExtension {
 	GDExtensionClassCallVirtualWithData call_virtual_with_data;
 	GDExtensionClassRecreateInstance recreate_instance;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void *tracking_userdata = nullptr;
 	void (*track_instance)(void *p_userdata, void *p_instance) = nullptr;
 	void (*untrack_instance)(void *p_userdata, void *p_instance) = nullptr;
@@ -443,7 +443,7 @@ public:
 	bool _is_queued_for_deletion : 1; // Set to true by SceneTree::queue_delete().
 
 private:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool _edited : 1;
 	uint32_t _edited_version = 0;
 	HashSet<String> editor_section_folding;
@@ -608,7 +608,7 @@ protected:
 	// Internal helper to get the current locale, taking into account the translation domain.
 	String _get_locale() const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	struct VirtualMethodTracker {
 		void **method;
 		VirtualMethodTracker *next;
@@ -759,7 +759,7 @@ public:
 	DEBUG_VIRTUAL void get_meta_list(List<StringName> *p_list) const;
 	DEBUG_VIRTUAL void merge_meta_from(const Object *p_src);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void set_edited(bool p_edited);
 	bool is_edited() const;
 	// This function is used to check when something changed beyond a point, it's used mainly for generating previews.
@@ -826,7 +826,7 @@ public:
 	virtual StringName get_translation_domain() const;
 	virtual void set_translation_domain(const StringName &p_domain);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const;
 	void editor_set_section_unfold(const String &p_section, bool p_unfolded, bool p_initializing = false);
 	bool editor_is_section_unfolded(const String &p_section);
@@ -841,7 +841,7 @@ public:
 	bool has_instance_binding(void *p_token);
 	void free_instance_binding(void *p_token);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void clear_internal_extension();
 	void reset_internal_extension(ObjectGDExtension *p_extension);
 	bool is_extension_placeholder() const { return _extension && _extension->is_placeholder; }

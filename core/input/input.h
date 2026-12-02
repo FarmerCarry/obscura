@@ -363,7 +363,7 @@ public:
 	void set_mouse_mode_override_enabled(bool p_override_enabled);
 	bool is_mouse_mode_override_enabled();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 

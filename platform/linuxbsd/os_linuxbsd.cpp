@@ -1244,7 +1244,7 @@ Error OS_LinuxBSD::get_entropy(uint8_t *r_buffer, int p_bytes) {
 	return OK;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 bool OS_LinuxBSD::_test_create_rendering_device(const String &p_display_driver) const {
 	// Tests Rendering Device creation.
 

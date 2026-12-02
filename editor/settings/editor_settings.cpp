@@ -49,13 +49,8 @@
 #include "core/string/translation_server.h"
 #include "core/templates/rb_set.h"
 #include "core/version.h"
-#include "editor/docks/dock_tab_container.h"
-#include "editor/editor_node.h"
+#include "core/object/script_language.h"
 #include "editor/file_system/editor_paths.h"
-#include "editor/inspector/editor_property_name_processor.h"
-#include "editor/project_manager/engine_update_label.h"
-#include "editor/themes/editor_theme_manager.h"
-#include "editor/translations/editor_translation.h"
 #include "main/main.h"
 #include "scene/gui/color_picker.h"
 #include "scene/gui/file_dialog.h"
@@ -434,31 +429,13 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 					best_score = score;
 				}
 			}
-			for (const String &locale : get_editor_locales()) {
-				// Test against language code without regional variants (e.g. ur_PK).
-				String lang_code = locale.get_slicec('_', 0);
-				if (locales_to_skip.has(lang_code)) {
-					continue;
-				}
-
-				int score = TranslationServer::get_singleton()->compare_locales(host_lang, locale);
-				if (score > 0 && score >= best_score) {
-					best = locale;
-					best_score = score;
-				}
-			}
+			// Headless authoring build defaults to English ("en").
 			if (best_score > 0) {
 				break;
 			}
 		}
 
-		String lang_hint;
-		for (const String &locale : get_editor_locales()) {
-			lang_hint += ";";
-			const String lang_name = TranslationServer::get_singleton()->get_locale_name(locale);
-			lang_hint += vformat("%s/[%s] %s", locale, locale, lang_name);
-		}
-		lang_hint = vformat(";auto/Auto (%s);en/[en] English", TranslationServer::get_singleton()->get_locale_name(best)) + lang_hint;
+		String lang_hint = vformat(";auto/Auto (%s);en/[en] English", TranslationServer::get_singleton()->get_locale_name(best));
 
 		EDITOR_SETTING_USAGE(Variant::STRING, PROPERTY_HINT_ENUM, "interface/editor/localization/editor_language", "auto", lang_hint, PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED | PROPERTY_USAGE_EDITOR_BASIC_SETTING);
 	}
@@ -484,9 +461,9 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	// Editor
 	EDITOR_SETTING(Variant::BOOL, PROPERTY_HINT_NONE, "interface/editor/localization/localize_settings", true, "")
 	const String dock_tab_style_hint = "Text Only,Icon Only,Text and Icon";
-	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "interface/editor/docks/dock_tab_style", DockTabContainer::TabStyle::TEXT_ONLY, dock_tab_style_hint)
-	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "interface/editor/docks/bottom_dock_tab_style", DockTabContainer::TabStyle::TEXT_ONLY, dock_tab_style_hint)
-	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "interface/editor/docks/main_screen_dock_tab_style", is_android_editor ? DockTabContainer::TabStyle::ICON_ONLY : DockTabContainer::TabStyle::TEXT_AND_ICON, dock_tab_style_hint)
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "interface/editor/docks/dock_tab_style", 0, dock_tab_style_hint)
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "interface/editor/docks/bottom_dock_tab_style", 0, dock_tab_style_hint)
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "interface/editor/docks/main_screen_dock_tab_style", is_android_editor ? 1 : 2, dock_tab_style_hint)
 	EDITOR_SETTING_USAGE(Variant::INT, PROPERTY_HINT_ENUM, "interface/editor/localization/ui_layout_direction", 0, "Based on Application Locale,Left-to-Right,Right-to-Left,Based on System Locale", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED)
 
 	// Display what the Auto display scale setting effectively corresponds to.
@@ -502,12 +479,11 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 
 #ifdef WINDOWS_ENABLED
 	String tablet_hints = "Use Project Settings:-1";
-	for (int i = 0; i < DisplayServer::get_singleton()->tablet_get_driver_count(); i++) {
-		String drv_name = DisplayServer::get_singleton()->tablet_get_driver_name(i);
-		if (EditorPropertyNameProcessor::get_singleton()) {
-			drv_name = EditorPropertyNameProcessor::get_singleton()->process_name(drv_name, EditorPropertyNameProcessor::STYLE_CAPITALIZED); // Note: EditorPropertyNameProcessor is not available when doctool is used, but this value is not part of docs.
+	if (DisplayServer::get_singleton()) {
+		for (int i = 0; i < DisplayServer::get_singleton()->tablet_get_driver_count(); i++) {
+			String drv_name = DisplayServer::get_singleton()->tablet_get_driver_name(i);
+			tablet_hints += vformat(",%s:%d", drv_name, i);
 		}
-		tablet_hints += vformat(",%s:%d", drv_name, i);
 	}
 	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_ENUM, "interface/editor/input/tablet_driver", -1, tablet_hints);
 #else
@@ -522,7 +498,7 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 
 	{
 		const String update_hint = vformat("Disable Update Checks,Auto (%s),Check Newest Preview,Check Newest Stable,Check Newest Patch", (str_compare(GODOT_VERSION_STATUS, "stable") == 0) ? "Stable" : "Preview");
-		EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "network/connection/check_for_updates", EngineUpdateLabel::UpdateMode::AUTO, update_hint);
+		EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "network/connection/check_for_updates", 0, update_hint);
 	}
 
 	EDITOR_SETTING_USAGE(Variant::BOOL, PROPERTY_HINT_NONE, "interface/editor/appearance/use_embedded_menu", false, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_BASIC_SETTING)
@@ -595,7 +571,7 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	EDITOR_SETTING_BASIC(Variant::FLOAT, PROPERTY_HINT_RANGE, "interface/inspector/integer_drag_speed", 0.5, "0.1,10,0.01")
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "interface/inspector/nested_color_mode", 0, "Containers & Resources,Resources,External Resources")
 	EDITOR_SETTING(Variant::BOOL, PROPERTY_HINT_NONE, "interface/inspector/delimitate_all_container_and_resources", true, "")
-	EDITOR_SETTING_USAGE(Variant::INT, PROPERTY_HINT_ENUM, "interface/inspector/default_property_name_style", EditorPropertyNameProcessor::STYLE_CAPITALIZED, "Raw (e.g. \"z_index\"),Capitalized (e.g. \"Z Index\"),Localized (e.g. \"Z Index\")", PROPERTY_USAGE_DEFAULT);
+	EDITOR_SETTING_USAGE(Variant::INT, PROPERTY_HINT_ENUM, "interface/inspector/default_property_name_style", 1, "Raw (e.g. \"z_index\"),Capitalized (e.g. \"Z Index\"),Localized (e.g. \"Z Index\")", PROPERTY_USAGE_DEFAULT);
 	// The lowest value is equal to the minimum float step for 32-bit floats.
 	// The step must be set manually, as changing this setting should not change the step here.
 	EDITOR_SETTING_USAGE(Variant::FLOAT, PROPERTY_HINT_RANGE, "interface/inspector/default_float_step", 0.001, "0.0000001,1,0.0000001", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_EDITOR_BASIC_SETTING);
@@ -629,7 +605,7 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	EDITOR_SETTING_BASIC(Variant::FLOAT, PROPERTY_HINT_RANGE, "interface/theme/contrast", 0.3, "-1,1,0.01")
 	EDITOR_SETTING(Variant::BOOL, PROPERTY_HINT_NONE, "interface/theme/draw_extra_borders", false, "")
 	EDITOR_SETTING(Variant::FLOAT, PROPERTY_HINT_RANGE, "interface/theme/icon_saturation", 2.0, "0,2,0.01")
-	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_ENUM, "interface/theme/draw_relationship_lines", (int32_t)EditorThemeManager::RELATIONSHIP_SELECTED_ONLY, "None,Selected Only,All")
+	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_ENUM, "interface/theme/draw_relationship_lines", 1, "None,Selected Only,All")
 	EDITOR_SETTING(Variant::FLOAT, PROPERTY_HINT_RANGE, "interface/theme/relationship_line_opacity", 0.1, "0.00,1,0.01")
 	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_RANGE, "interface/theme/border_size", 0, "0,2,1")
 	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_RANGE, "interface/theme/corner_radius", 4, "0,6,1")
@@ -1145,8 +1121,8 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	_initial_set("run/auto_save/save_before_running", true, true);
 
 	// Bottom panel
-	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "run/bottom_panel/action_on_play", EditorNode::ACTION_ON_PLAY_OPEN_OUTPUT, "Do Nothing,Open Output,Open Debugger")
-	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "run/bottom_panel/action_on_stop", EditorNode::ACTION_ON_STOP_DO_NOTHING, "Do Nothing,Close Bottom Panel")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "run/bottom_panel/action_on_play", 1, "Do Nothing,Open Output,Open Debugger")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "run/bottom_panel/action_on_stop", 0, "Do Nothing,Close Bottom Panel")
 
 	// Output
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "run/output/font_size", 13, "8,48,1")
@@ -1532,8 +1508,7 @@ void EditorSettings::setup_language(bool p_initial_setup) {
 		return; // Default, nothing to do.
 	}
 
-	load_editor_translations(lang);
-	load_doc_translations(lang);
+	// Zero-GUI authoring build omits human editor UI translation packs.
 
 	TranslationServer::get_singleton()->set_locale(lang);
 	emit_signal("_translation_changed");
@@ -1908,7 +1883,7 @@ void EditorSettings::load_favorites_and_recent_dirs() {
 
 		for (String &E : secs) {
 			PackedStringArray properties = PackedStringArray(cf->get_value(E, "properties"));
-			if (EditorNode::get_editor_data().is_type_recognized(E) || ResourceLoader::exists(E, "Script")) {
+			if (ClassDB::class_exists(E) || ScriptServer::is_global_class(E) || ResourceLoader::exists(E, "Script")) {
 				for (const String &property : properties) {
 					if (!favorite_properties[E].has(property)) {
 						favorite_properties[E].push_back(property);
@@ -2046,26 +2021,7 @@ String EditorSettings::get_editor_layouts_config() const {
 }
 
 float EditorSettings::get_auto_display_scale() {
-#ifdef LINUXBSD_ENABLED
-	if (DisplayServer::get_singleton()->get_name() == "Wayland") {
-		float main_window_scale = DisplayServer::get_singleton()->screen_get_scale(DisplayServerEnums::SCREEN_OF_MAIN_WINDOW);
-
-		if (DisplayServer::get_singleton()->get_screen_count() == 1 || Math::fract(main_window_scale) != 0) {
-			// If we have a single screen or the screen of the window is fractional, all
-			// bets are off. At this point, let's just return the current's window scale,
-			// which is special-cased to the scale of `DisplayServerEnums::SCREEN_OF_MAIN_WINDOW`.
-			return main_window_scale;
-		}
-
-		// If the above branch didn't fire, fractional scaling isn't going to work
-		// properly anyways (we're need the ability to change the UI scale at runtime).
-		// At this point it's more convenient to "supersample" like we do with other
-		// platforms, hoping that the user is only using integer-scaled screens.
-		return DisplayServer::get_singleton()->screen_get_max_scale();
-	}
-#endif
-
-	return DisplayServer::get_singleton()->screen_get_max_scale();
+	return 1.0f;
 }
 
 String EditorSettings::get_language() const {
@@ -2075,9 +2031,6 @@ String EditorSettings::get_language() const {
 	}
 
 	if (auto_language.is_empty()) {
-		// Skip locales which we can't render properly.
-		const LocalVector<String> locales_to_skip = _get_skipped_locales();
-
 		String best = "en";
 		int best_score = 0;
 		for (const String &host_lang : OS::get_singleton()->get_preferred_locales()) {
@@ -2088,19 +2041,7 @@ String EditorSettings::get_language() const {
 					best_score = score;
 				}
 			}
-			for (const String &locale : get_editor_locales()) {
-				// Test against language code without regional variants (e.g. ur_PK).
-				String lang_code = locale.get_slicec('_', 0);
-				if (locales_to_skip.has(lang_code)) {
-					continue;
-				}
-
-				int score = TranslationServer::get_singleton()->compare_locales(host_lang, locale);
-				if (score > 0 && score >= best_score) {
-					best = locale;
-					best_score = score;
-				}
-			}
+			// Headless authoring build defaults to English ("en").
 			if (best_score > 0) {
 				break;
 			}

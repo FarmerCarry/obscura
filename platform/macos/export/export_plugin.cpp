@@ -41,7 +41,7 @@
 #include "core/os/os.h"
 #include "core/string/translation_server.h"
 #include "drivers/png/png_driver_common.h"
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/codesign.h"
 #include "editor/export/editor_export.h"
@@ -50,7 +50,6 @@
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/themes/editor_scale.h"
 #include "scene/resources/image_texture.h"
 
 #include "modules/svg/image_loader_svg.h"
@@ -2003,7 +2002,7 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 		return ERR_FILE_BAD_PATH;
 	}
 
-	EditorProgress ep("export", TTR("Exporting for macOS"), 3, true);
+	AuthoringProgress ep("export", TTR("Exporting for macOS"), 3, true);
 
 	String src_pkg_name;
 	if (p_debug) {
@@ -2963,14 +2962,14 @@ bool EditorExportPlatformMacOS::has_valid_export_configuration(const Ref<EditorE
 	String architecture = p_preset->get("binary_format/architecture");
 	if (architecture == "universal" || architecture == "x86_64") {
 		if (!ResourceImporterTextureSettings::should_import_s3tc_bptc()) {
-			if (EditorNode::is_cmdline_mode()) {
+			if (true) {
 				err += TTR("Cannot export for universal or x86_64 if S3TC BPTC texture format is disabled. Enable it in the Project Settings (Rendering > Textures > VRAM Compression > Import S3TC BPTC).") + "\n";
 			}
 			valid = false;
 		}
 	} else if (architecture == "arm64") {
 		if (!ResourceImporterTextureSettings::should_import_etc2_astc()) {
-			if (EditorNode::is_cmdline_mode()) {
+			if (true) {
 				err += TTR("Cannot export for universal or arm64 if ETC2 ASTC texture format is disabled. Enable it in the Project Settings (Rendering > Textures > VRAM Compression > Import ETC2 ASTC).") + "\n";
 			}
 			valid = false;
@@ -3213,14 +3212,14 @@ Error EditorExportPlatformMacOS::run(const Ref<EditorExportPreset> &p_preset, in
 		return OK;
 	}
 
-	EditorProgress ep("run", TTR("Running..."), 5);
+	AuthoringProgress ep("run", TTR("Running..."), 5);
 
 	const String dest = EditorPaths::get_singleton()->get_temp_dir().path_join("macos");
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	if (!da->dir_exists(dest)) {
 		Error err = da->make_dir_recursive(dest);
 		if (err != OK) {
-			EditorNode::get_singleton()->show_warning(TTR("Could not create temp directory:") + "\n" + dest);
+			AuthoringHost::add_warning(TTR("Could not create temp directory:") + "\n" + dest);
 			return err;
 		}
 	}
@@ -3362,21 +3361,4 @@ Error EditorExportPlatformMacOS::run(const Ref<EditorExportPreset> &p_preset, in
 }
 
 void EditorExportPlatformMacOS::initialize() {
-	if (EditorNode::get_singleton()) {
-		Ref<Image> img = memnew(Image);
-		const bool upsample = !Math::is_equal_approx(Math::round(EDSCALE), EDSCALE);
-
-		ImageLoaderSVG::create_image_from_string(img, _macos_logo_svg, EDSCALE, upsample, HashMap<Color, Color>());
-		logo = ImageTexture::create_from_image(img);
-
-		ImageLoaderSVG::create_image_from_string(img, _macos_run_icon_svg, EDSCALE, upsample, HashMap<Color, Color>());
-		run_icon = ImageTexture::create_from_image(img);
-
-		Ref<Theme> theme = EditorNode::get_singleton()->get_editor_theme();
-		if (theme.is_valid()) {
-			stop_icon = theme->get_icon(SNAME("Stop"), EditorStringName(EditorIcons));
-		} else {
-			stop_icon.instantiate();
-		}
-	}
 }

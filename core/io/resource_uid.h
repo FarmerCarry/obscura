@@ -54,7 +54,7 @@ private:
 	};
 
 	HashMap<ID, Cache> unique_ids; // Unique IDs and utf8 paths (less memory used).
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashMap<ID, Cache> unique_ids_copy; // Copy of the cache during filesystem scan.
 #endif
 	bool use_reverse_cache = false;
@@ -97,7 +97,7 @@ public:
 
 	void enable_reverse_cache() { use_reverse_cache = true; }
 	void clear();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void copy_and_clear_cache();
 	void clear_copy();
 #endif

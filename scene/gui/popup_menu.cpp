@@ -86,7 +86,7 @@ int PopupMenu::_get_item_checkable_type(int p_index) const {
 }
 
 RID PopupMenu::bind_global_menu() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		return RID();
 	}
@@ -1591,7 +1591,7 @@ void PopupMenu::_notification(int p_what) {
 				_update_shadow_offsets();
 			}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			update_configuration_warnings();
 #endif
 
@@ -3114,7 +3114,7 @@ bool PopupMenu::is_prefer_native_menu() const {
 }
 
 bool PopupMenu::is_native_menu() const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		return false;
 	}
@@ -3439,7 +3439,7 @@ int PopupMenu::get_search_bar_fuzzy_search_max_misses() const {
 	return search_bar_fuzzy_search_max_misses;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 PackedStringArray PopupMenu::get_configuration_warnings() const {
 	PackedStringArray warnings = Popup::get_configuration_warnings();
 
@@ -3764,7 +3764,7 @@ String PopupMenu::_atr(int p_idx, const String &p_text) const {
 
 void PopupMenu::_popup_base(const Rect2i &p_bounds) {
 	bool native = global_menu.is_valid();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		native = false;
 	}
@@ -3862,7 +3862,7 @@ void PopupMenu::_pre_popup(const Size2i &p_size) {
 
 void PopupMenu::set_visible(bool p_visible) {
 	bool native = global_menu.is_valid();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		native = false;
 	}
@@ -3953,7 +3953,7 @@ PopupMenu::PopupMenu() {
 
 	property_helper.setup_for_instance(base_property_helper, this);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp((Node *)this, &Node::update_configuration_warnings));
 #endif
 }

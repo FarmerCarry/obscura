@@ -151,7 +151,7 @@ bool Object::_predelete() {
 	script_instance = nullptr;
 
 	if (_extension) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (_extension->untrack_instance) {
 			_extension->untrack_instance(_extension->tracking_userdata, this);
 		}
@@ -163,7 +163,7 @@ bool Object::_predelete() {
 		_extension_instance = nullptr;
 		// _gdtype_ptr = nullptr; // The pointer already set to nullptr above, no need to do it again.
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	else if (_instance_bindings != nullptr) {
 		Engine *engine = Engine::get_singleton();
 		GDExtensionManager *gdextension_manager = GDExtensionManager::get_singleton();
@@ -196,7 +196,7 @@ void Object::_postinitialize() {
 }
 
 void Object::set(const StringName &p_name, const Variant &p_value, bool *r_valid) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 	_edited = true;
 #endif
@@ -241,7 +241,7 @@ void Object::set(const StringName &p_name, const Variant &p_value, bool *r_valid
 		}
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (script_instance) {
 		bool valid;
 		script_instance->property_set_fallback(p_name, p_value, &valid);
@@ -318,7 +318,7 @@ Variant Object::get(const StringName &p_name, bool *r_valid) const {
 		}
 
 	} else {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (script_instance) {
 			bool valid;
 			ret = script_instance->property_get_fallback(p_name, &valid);
@@ -568,7 +568,7 @@ void Object::get_property_list(List<PropertyInfo> *p_list, bool p_reversed) cons
 			ClassDB::get_property_list(current_extension->class_name, p_list, true, this);
 
 			if (current_extension->get_property_list) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				// If this is a placeholder, we can't call into the GDExtension on the parent class,
 				// because we don't have a real instance of the class to give it.
 				if (likely(!_extension->is_placeholder)) {
@@ -586,7 +586,7 @@ void Object::get_property_list(List<PropertyInfo> *p_list, bool p_reversed) cons
 						current_extension->free_property_list(_extension_instance, pinfo);
 					}
 #endif // DISABLE_DEPRECATED
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				}
 #endif
 			}
@@ -972,7 +972,7 @@ void Object::_gdvirtual_init_method_ptr(uint32_t p_compat_hash, void *&r_fn_ptr,
 		}
 #endif
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (_extension->reloadable) {
 		VirtualMethodTracker *tracker = memnew(VirtualMethodTracker);
 		tracker->method = (void **)&r_fn_ptr;
@@ -1301,7 +1301,7 @@ Error Object::emit_signalp(const StringName &p_name, const Variant **p_args, int
 	// Disconnect all one-shot connections before emitting to prevent recursion.
 	for (uint32_t i = 0; i < slot_count; ++i) {
 		bool disconnect = slot_flags[i] & CONNECT_ONE_SHOT;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (disconnect && (slot_flags[i] & CONNECT_PERSIST) && Engine::get_singleton()->is_editor_hint()) {
 			// This signal was connected from the editor, and is being edited. Just don't disconnect for now.
 			disconnect = false;
@@ -1605,7 +1605,7 @@ Error Object::connect(const StringName &p_signal, const Callable &p_callable, ui
 			if (script_instance->get_script()->has_script_signal(p_signal)) {
 				signal_is_valid = true;
 			}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			else {
 				//allow connecting signals anyway if script is invalid, see issue #17070
 				if (!script_instance->get_script()->is_script_valid()) {
@@ -1866,7 +1866,7 @@ void Object::_get_property_list_from_classdb(const StringName &p_class, List<Pro
 	ClassDB::get_property_list(p_class, p_list, p_no_inheritance, p_validator);
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void Object::editor_set_section_unfold(const String &p_section, bool p_unfolded, bool p_initializing) {
 	if (!p_initializing) {
 		set_edited(true);
@@ -2014,7 +2014,7 @@ void Object::_bind_methods() {
 		BIND_OBJ_CORE_METHOD(mi);
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	{
 		MethodInfo mi("_get");
 		mi.arguments.push_back(PropertyInfo(Variant::STRING_NAME, "property"));
@@ -2160,7 +2160,7 @@ bool Object::is_queued_for_deletion() const {
 	return _is_queued_for_deletion;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void Object::set_edited(bool p_edited) {
 	_edited = p_edited;
 	_edited_version++;
@@ -2193,7 +2193,7 @@ const StringName &Object::get_class_name() const {
 }
 
 StringName Object::get_class_name_for_extension(const GDExtension *p_library) const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// If this is the library this extension comes from and it's a placeholder, we
 	// have to return the closest native parent's class name, so that it doesn't try to
 	// use this like the real object.
@@ -2263,7 +2263,7 @@ void *Object::get_instance_binding(void *p_token, const GDExtensionInstanceBindi
 		binding = p_callbacks->create_callback(p_token, this);
 		_instance_bindings[_instance_binding_count].binding = binding;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (!_extension && Engine::get_singleton()->is_extension_reloading_enabled()) {
 			GDExtensionManager::get_singleton()->track_instance_binding(p_token, this);
 		}
@@ -2311,7 +2311,7 @@ void Object::free_instance_binding(void *p_token) {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void Object::clear_internal_extension() {
 	ERR_FAIL_NULL(_extension);
 
@@ -2369,7 +2369,7 @@ void Object::_construct_object(bool p_reference) {
 
 	_instance_id = ObjectDB::add_instance(this);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_edited = false;
 #endif
 
@@ -2465,7 +2465,7 @@ void ObjectDB::debug_objects(DebugFunc p_func, void *p_user_data) {
 	spin_lock.unlock();
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void Object::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	const String pf = p_function;
 	if (p_idx == 0) {

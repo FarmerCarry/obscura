@@ -37,12 +37,12 @@
 
 #include "modules/gltf/extensions/gltf_document_extension_convert_importer_mesh.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/editor_scene_importer_fbx2gltf.h"
 #include "editor/editor_scene_importer_ufbx.h"
 //
 #include "core/config/project_settings.h"
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
 
 static void _editor_init() {
 	Ref<EditorSceneFormatImporterUFBX> import_fbx;
@@ -56,7 +56,7 @@ static void _editor_init() {
 		ResourceImporterScene::add_scene_importer(importer);
 	}
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #define FBX_REGISTER_DOCUMENT_EXTENSION(m_doc_ext_class) \
 	Ref<m_doc_ext_class> extension_##m_doc_ext_class; \
@@ -73,7 +73,7 @@ void initialize_fbx_module(ModuleInitializationLevel p_level) {
 		}
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_CLASS(EditorSceneFormatImporterUFBX);
 
@@ -82,9 +82,9 @@ void initialize_fbx_module(ModuleInitializationLevel p_level) {
 		GLOBAL_DEF_RST("filesystem/import/fbx2gltf/enabled.android", false);
 		GLOBAL_DEF_RST("filesystem/import/fbx2gltf/enabled.web", false);
 
-		EditorNode::add_init_callback(_editor_init);
+		AuthoringHost::add_init_callback(_editor_init);
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 void uninitialize_fbx_module(ModuleInitializationLevel p_level) {

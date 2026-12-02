@@ -110,7 +110,7 @@ class SceneState : public RefCounted {
 
 	static Variant _duplicate_recursive(const Variant &p_variant, HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> &p_remap_cache, const Variant &p_fallback, Node *p_for_scene);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 public:
 	typedef void (*InstantiationWarningNotify)(const String &p_warning);
 
@@ -241,7 +241,7 @@ public:
 	// Used when saving pointers (saves a path property instead).
 	static String get_meta_pointer_property(const String &p_property);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	static void set_instantiation_warning_notify_func(InstantiationWarningNotify p_warn_notify) { instantiation_warn_notify = p_warn_notify; }
 #endif
 
@@ -292,7 +292,7 @@ public:
 	virtual void set_path(const String &p_path, bool p_take_over = false) override;
 	virtual void set_path_cache(const String &p_path) override;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void set_last_modified_time(uint64_t p_time) override {
 		Resource::set_last_modified_time(p_time);
 		state->set_last_modified_time(p_time);

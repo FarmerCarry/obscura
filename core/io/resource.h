@@ -73,7 +73,7 @@ private:
 	String path_cache;
 	String scene_unique_id;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	uint64_t last_modified_time = 0;
 	uint64_t import_last_modified_time = 0;
 	String import_path;
@@ -164,7 +164,7 @@ public:
 
 	Node *get_local_scene() const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 	virtual uint32_t hash_edited_version_for_preview() const;
 
@@ -199,10 +199,10 @@ class ResourceCache {
 	friend class ResourceLoader; // Need the lock.
 	static Mutex lock;
 	static HashMap<String, Resource *> resources;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	static HashMap<String, HashMap<String, String>> resource_path_cache; // Each tscn has a set of resource paths and IDs.
 	static RWLock path_cache_lock;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	friend void unregister_core_types();
 	static void clear();
 	friend void register_core_types();

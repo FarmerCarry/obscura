@@ -40,7 +40,7 @@
 #include <cstdio>
 
 // Optional physics interpolation warnings try to include the path to the relevant node.
-#if defined(DEBUG_ENABLED) && defined(TOOLS_ENABLED)
+#if defined(DEBUG_ENABLED) && defined(AUTHORING_ENABLED)
 #include "core/config/project_settings.h"
 #include "scene/main/node.h"
 #endif
@@ -213,7 +213,7 @@ void _err_flush_stdout() {
 
 // Prevent error spam by limiting the warnings to a certain frequency.
 void _physics_interpolation_warning(const char *p_function, const char *p_file, int p_line, ObjectID p_id, const char *p_warn_string) {
-#if defined(DEBUG_ENABLED) && defined(TOOLS_ENABLED)
+#if defined(DEBUG_ENABLED) && defined(AUTHORING_ENABLED)
 	const uint32_t warn_max = 2048;
 	const uint32_t warn_timeout_seconds = 15;
 

@@ -64,11 +64,11 @@ void CodeEdit::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			_apply_project_settings();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (Engine::get_singleton()->is_editor_hint()) {
 				ProjectSettings::get_singleton()->connect("settings_changed", callable_mp(this, &CodeEdit::_apply_project_settings));
 			}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 		} break;
 
 		case NOTIFICATION_THEME_CHANGED: {

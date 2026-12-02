@@ -37,7 +37,7 @@
 #include "core/templates/rb_set.h"
 #include "scene/resources/shader_include.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/object/editor_language.h"
 #endif
 
@@ -224,7 +224,7 @@ private:
 public:
 	Error preprocess(const String &p_code, const String &p_filename, String &r_result, HashSet<Ref<ShaderInclude>> *r_includes = nullptr);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	typedef void (*IncludeCompletionFunction)(List<EditorLanguage::CompletionOption> *);
 
 	Error preprocess_for_editor(const String &p_code, const String &p_filename, String &r_result, String *r_error_text = nullptr, List<FilePosition> *r_error_position = nullptr, List<Region> *r_regions = nullptr, List<EditorLanguage::CompletionOption> *r_completion_options = nullptr, List<EditorLanguage::CompletionOption> *r_completion_defines = nullptr, IncludeCompletionFunction p_include_completion_func = nullptr);

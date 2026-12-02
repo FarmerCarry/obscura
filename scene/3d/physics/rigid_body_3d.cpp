@@ -268,7 +268,7 @@ void RigidBody3D::_body_state_changed(PhysicsDirectBodyState3D *p_state) {
 }
 
 void RigidBody3D::_notification(int p_what) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			if (Engine::get_singleton()->is_editor_hint()) {

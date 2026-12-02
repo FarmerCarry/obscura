@@ -285,7 +285,7 @@ void Node::_notification(int p_notification) {
 				ERR_PRINT("Attempted to free a node that is currently added to the SceneTree from a thread. This is not permitted, use queue_free() instead. Node has not been freed.");
 				return;
 			}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (Engine::get_singleton()->is_editor_hint() && data.tree && this == data.tree->get_edited_scene_root()) {
 				cancel_free();
 				ERR_PRINT(vformat("Something attempted to free the root Node of a scene (\"%s\"). This is not supported inside the editor, so the Node was not freed.", get_name()));
@@ -713,7 +713,7 @@ void Node::set_process_mode(ProcessMode p_mode) {
 
 	_propagate_process_owner(data.process_owner, pause_notification, enabled_notification);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// This is required for the editor to update the visibility of disabled nodes
 	// It's very expensive during runtime to change, so editor-only
 	if (Engine::get_singleton()->is_editor_hint()) {
@@ -1497,7 +1497,7 @@ void Node::init_node_hrcr() {
 	node_hrcr_count.init(1);
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 String Node::validate_child_name(Node *p_child) {
 	StringName name = p_child->data.name;
 	_generate_serial_child_name(p_child, name);
@@ -2519,7 +2519,7 @@ void Node::remove_from_group(const StringName &p_identifier) {
 		return;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool persistent = E->value.persistent;
 #endif
 
@@ -2529,7 +2529,7 @@ void Node::remove_from_group(const StringName &p_identifier) {
 
 	data.grouped.remove(E);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (persistent) {
 		_emit_editor_state_changed();
 	}
@@ -2729,7 +2729,7 @@ Node *Node::get_deepest_editable_node(Node *p_start_node) const {
 	return node;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void Node::set_property_pinned(const String &p_property, bool p_pinned) {
 	ERR_THREAD_GUARD
 	bool current_pinned = false;
@@ -2823,7 +2823,7 @@ Node *Node::_duplicate(int p_flags, HashMap<const Node *, Node *> *r_duplimap) c
 		Ref<PackedScene> res = ResourceLoader::load(get_scene_file_path());
 		ERR_FAIL_COND_V(res.is_null(), nullptr);
 		PackedScene::GenEditState edit_state = PackedScene::GEN_EDIT_STATE_DISABLED;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (p_flags & DUPLICATE_FROM_EDITOR) {
 			edit_state = PackedScene::GEN_EDIT_STATE_INSTANCE;
 		}
@@ -2900,7 +2900,7 @@ Node *Node::_duplicate(int p_flags, HashMap<const Node *, Node *> *r_duplimap) c
 		node->set_name(get_name());
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if ((p_flags & DUPLICATE_FROM_EDITOR) && r_duplimap) {
 		r_duplimap->insert(this, node);
 	}
@@ -2910,7 +2910,7 @@ Node *Node::_duplicate(int p_flags, HashMap<const Node *, Node *> *r_duplimap) c
 		List<GroupInfo> gi;
 		get_groups(&gi);
 		for (const GroupInfo &E : gi) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if ((p_flags & DUPLICATE_FROM_EDITOR) && !E.persistent) {
 				continue;
 			}
@@ -2979,7 +2979,7 @@ Node *Node::duplicate(int p_flags) const {
 	return dupe;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 Node *Node::duplicate_from_editor(HashMap<const Node *, Node *> &r_duplimap) const {
 	HashMap<Node *, HashMap<Ref<Resource>, Ref<Resource>>> tmp;
 	return duplicate_from_editor(r_duplimap, nullptr, tmp);
@@ -3512,7 +3512,7 @@ void Node::queue_free() {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 static void _add_nodes_to_options(const Node *p_base, const Node *p_node, List<String> *r_options) {
 	if (p_node != p_base && !p_node->get_owner()) {
 		return;
@@ -3575,7 +3575,7 @@ PackedStringArray Node::get_configuration_warnings() const {
 
 void Node::update_configuration_warnings() {
 	ERR_THREAD_GUARD
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (!data.tree) {
 		return;
 	}
@@ -3934,7 +3934,7 @@ void Node::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("atr", "message", "context"), &Node::atr, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("atr_n", "message", "plural_message", "n", "context"), &Node::atr_n, DEFVAL(""));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ClassDB::bind_method(D_METHOD("_set_property_pinned", "property", "pinned"), &Node::set_property_pinned);
 #endif
 
@@ -4273,7 +4273,7 @@ Error Node::connect(const StringName &p_signal, const Callable &p_callable, uint
 	ERR_THREAD_GUARD_V(ERR_INVALID_PARAMETER);
 
 	Error retval = Object::connect(p_signal, p_callable, p_flags);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_flags & CONNECT_PERSIST) {
 		_emit_editor_state_changed();
 	}
@@ -4285,14 +4285,14 @@ Error Node::connect(const StringName &p_signal, const Callable &p_callable, uint
 void Node::disconnect(const StringName &p_signal, const Callable &p_callable) {
 	ERR_THREAD_GUARD;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Already under thread guard, don't check again.
 	uint32_t connection_flags = Object::get_signal_connection_flags(p_signal, p_callable);
 #endif
 
 	[[maybe_unused]] bool changed = Object::_disconnect(p_signal, p_callable);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (changed && connection_flags & CONNECT_PERSIST) {
 		_emit_editor_state_changed();
 	}

@@ -8,7 +8,7 @@ def run(target, source, env):
 
     with methods.generated_wrapper(str(target[0])) as file:
         file.write(f"""\
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED) || defined(AUTHORING_ENABLED)
 
 #include "core/io/compression.h"
 #include "core/io/file_access.h"
@@ -40,5 +40,5 @@ class GDExtensionInterfaceDump {{
 		}}
 }};
 
-#endif // TOOLS_ENABLED
+#endif // TOOLS_ENABLED || AUTHORING_ENABLED
 """)

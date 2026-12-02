@@ -61,7 +61,7 @@ import scu_builders
 from misc.utility.color import is_stderr_color, print_error, print_info, print_warning
 from platform_methods import architecture_aliases, architectures, compatibility_platform_aliases
 
-if ARGUMENTS.get("target", "editor") == "editor":
+if ARGUMENTS.get("target", "authoring") in ["authoring", "editor"]:
     _helper_module("editor.editor_builders", "editor/editor_builders.py")
     _helper_module("editor.template_builders", "editor/template_builders.py")
 
@@ -161,7 +161,11 @@ opts = Variables(customs, ARGUMENTS)
 opts.Add((["platform", "p"], f"Target platform ({'|'.join(platform_list)})", ""))
 opts.Add(
     EnumVariable(
-        "target", "Compilation target", "editor", ["editor", "template_release", "template_debug"], ignorecase=2
+        "target",
+        "Compilation target",
+        "authoring",
+        ["authoring", "editor", "template_release", "template_debug"],
+        ignorecase=2,
     )
 )
 opts.Add(EnumVariable("arch", "CPU architecture", "auto", ["auto"] + architectures, architecture_aliases, ignorecase=2))
@@ -545,9 +549,11 @@ env.platform_apis = platform_apis
 # - Optimization level
 # - Debug symbols for crash traces / debuggers
 
-env.editor_build = env["target"] == "editor"
+env.authoring_build = env["target"] in ["authoring", "editor"]
+env.editor_build = False
+env.has_authoring = env.authoring_build
 env.dev_build = env["dev_build"]
-env.debug_features = env["target"] in ["editor", "template_debug"]
+env.debug_features = env["target"] in ["authoring", "editor", "template_debug"]
 
 if env["optimize"] == "auto":
     if env.dev_build:
@@ -560,8 +566,11 @@ if env["optimize"] == "auto":
 
 env["debug_symbols"] = methods.get_cmdline_bool("debug_symbols", env.dev_build)
 
-if env.editor_build:
-    env.Append(CPPDEFINES=["TOOLS_ENABLED"])
+if env.authoring_build:
+    # Zero-GUI agent-native authoring build: defines AUTHORING_ENABLED ONLY (NEVER TOOLS_ENABLED).
+    env.Append(CPPDEFINES=["AUTHORING_ENABLED"])
+elif env.editor_build:
+    env.Append(CPPDEFINES=["TOOLS_ENABLED", "AUTHORING_ENABLED"])
 
 if env.debug_features:
     # DEBUG_ENABLED enables debugging *features* and debug-only code, which is intended
@@ -1067,7 +1076,7 @@ suffix += env.extra_suffix
 sys.path.remove(tmppath)
 sys.modules.pop("detect")
 
-if env.editor_build:
+if env.editor_build or env.authoring_build:
     unsupported_opts = []
     for disable_opt in [
         "disable_2d",
@@ -1082,7 +1091,7 @@ if env.editor_build:
             unsupported_opts.append(disable_opt)
     if unsupported_opts != []:
         print_error(
-            "The following build option(s) cannot be used for editor builds, but only for export template builds: {}.".format(
+            "The following build option(s) cannot be used for editor/authoring builds, but only for export template builds: {}.".format(
                 ", ".join(unsupported_opts)
             )
         )
@@ -1118,7 +1127,7 @@ if env["brotli"]:
 if not env["disable_overrides"]:
     env.Append(CPPDEFINES=["OVERRIDE_ENABLED"])
 
-if env.editor_build or not env["disable_path_overrides"]:
+if env.editor_build or env.authoring_build or not env["disable_path_overrides"]:
     env.Append(CPPDEFINES=["OVERRIDE_PATH_ENABLED"])
 
 if not env["verbose"]:
@@ -1165,13 +1174,13 @@ for name, path in modules_detected.items():
 env.module_list = modules_enabled
 methods.sort_module_list(env)
 
-if env.editor_build:
-    # Add editor-specific dependencies to the dependency graph.
+if env.editor_build or env.authoring_build:
+    # Add authoring/editor-specific dependencies to the dependency graph.
     env.module_add_dependencies("editor", ["freetype", "svg"])
 
     # And check if they are met.
     if not env.module_check_dependencies("editor"):
-        print_error("Not all modules required by editor builds are enabled.")
+        print_error("Not all modules required by authoring/editor builds are enabled.")
         Exit(255)
 
 env["PROGSUFFIX_WRAP"] = suffix + env.module_version_string + ".console" + env["PROGSUFFIX"]
@@ -1249,7 +1258,9 @@ Export("env")
 SConscript("core/SCsub")
 SConscript("servers/SCsub")
 SConscript("scene/SCsub")
-if env.editor_build:
+if env.authoring_build:
+    SConscript("authoring/SCsub")
+elif env.editor_build:
     SConscript("editor/SCsub")
 SConscript("drivers/SCsub")
 

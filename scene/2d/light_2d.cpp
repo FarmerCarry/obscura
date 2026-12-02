@@ -47,7 +47,7 @@ void Light2D::_update_light_visibility() {
 
 	bool editor_ok = true;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (editor_only) {
 		if (!Engine::get_singleton()->is_editor_hint()) {
 			editor_ok = false;
@@ -59,7 +59,7 @@ void Light2D::_update_light_visibility() {
 	if (editor_only) {
 		editor_ok = false;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	RS::get_singleton()->canvas_light_set_enabled(canvas_light, enabled && is_visible_in_tree() && editor_ok);
 }

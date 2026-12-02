@@ -42,10 +42,10 @@ class AnimatedValuesBackup;
 class AnimationMixer : public Node {
 	GDCLASS(AnimationMixer, Node);
 	friend AnimatedValuesBackup;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool editing = false;
 	bool dummy = false;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	bool reset_on_save = true;
 	bool is_GDVIRTUAL_CALL_post_process_key_value = true;
@@ -345,7 +345,7 @@ protected:
 	void _notification(int p_what);
 	virtual void _validate_property(PropertyInfo &p_property) const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 
@@ -472,7 +472,7 @@ public:
 	void restore(const Ref<AnimatedValuesBackup> &p_backup);
 	void reset();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Ref<AnimatedValuesBackup> apply_reset(bool p_user_initiated = false);
 
 	void set_editing(bool p_editing);
@@ -480,7 +480,7 @@ public:
 
 	void set_dummy(bool p_dummy);
 	bool is_dummy() const;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	AnimationMixer();
 	~AnimationMixer();

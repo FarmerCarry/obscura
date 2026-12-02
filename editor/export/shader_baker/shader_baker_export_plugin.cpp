@@ -35,7 +35,8 @@
 #include "core/io/dir_access.h"
 #include "core/string/string_builder.h"
 #include "core/version.h"
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
+#include "core/io/file_access.h"
 #include "scene/3d/label_3d.h"
 #include "scene/3d/sprite_3d.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
@@ -188,7 +189,7 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 
 	// Run a progress bar that waits for all shader baking tasks to finish.
 	bool progress_active = true;
-	EditorProgress editor_progress("baking_shaders", TTR("Baking shaders"), tasks_total);
+	AuthoringProgress editor_progress("baking_shaders", TTR("Baking shaders"), tasks_total);
 	editor_progress.step("Baking...", 0);
 	while (progress_active) {
 		uint32_t tasks_for_progress = 0;

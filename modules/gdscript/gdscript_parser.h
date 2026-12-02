@@ -287,7 +287,7 @@ public:
 		int end_column;
 	};
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	struct ClassDocData {
 		String brief;
 		String description;
@@ -305,7 +305,7 @@ public:
 		bool is_experimental = false;
 		String experimental_message;
 	};
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	struct Node {
 		enum Type {
@@ -556,17 +556,17 @@ public:
 			int line = 0;
 			int start_column = 0;
 			int end_column = 0;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			MemberDocData doc_data;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 		};
 
 		IdentifierNode *identifier = nullptr;
 		LocalVector<Value> values;
 		Variant dictionary;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		MemberDocData doc_data;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		EnumNode() {
 			type = ENUM;
@@ -782,7 +782,7 @@ public:
 		int extends_start_column = -1;
 		int extends_end_line = -1;
 		int extends_end_column = -1;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		ClassDocData doc_data;
 
 		// EnumValue docs are parsed after itself, so we need a method to add/modify the doc property later.
@@ -790,7 +790,7 @@ public:
 			ERR_FAIL_UNSIGNED_INDEX(members_indices[p_name], members.size());
 			members[members_indices[p_name]].enum_value.doc_data = p_doc_data;
 		}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		bool resolved_interface = false;
 		bool resolved_body = false;
@@ -830,9 +830,9 @@ public:
 	};
 
 	struct ConstantNode : public AssignableNode {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		MemberDocData doc_data;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		ConstantNode() {
 			type = CONSTANT;
@@ -895,11 +895,11 @@ public:
 
 		int header_end_line = 0;
 		int header_end_column = 0;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		MemberDocData doc_data;
 		int min_local_doc_line = 0;
 		String signature; // For autocompletion.
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		bool resolved_signature = false;
 		bool resolved_body = false;
@@ -1098,9 +1098,9 @@ public:
 		LocalVector<ParameterNode *> parameters;
 		HashMap<StringName, uint32_t> parameters_indices;
 		MethodInfo method_info;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		MemberDocData doc_data;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		DataType signal_type;
 
@@ -1308,9 +1308,9 @@ public:
 		PropertyInfo export_info;
 		int assignments = 0;
 		bool is_static = false;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		MemberDocData doc_data;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		VariableNode() {
 			type = VARIABLE;
@@ -1429,7 +1429,7 @@ private:
 	int warning_ignore_start_lines[GDScriptWarning::WARNING_MAX];
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashSet<int> unsafe_lines;
 #endif
 
@@ -1676,13 +1676,13 @@ private:
 	// TODO: Remove in 5.x.
 	bool parse_standalone_string();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	int max_script_doc_line = INT_MAX;
 	int min_member_doc_line = 1;
 	bool has_comment(int p_line, bool p_must_be_doc = false);
 	MemberDocData parse_doc_comment(int p_line, bool p_single_line = false);
 	ClassDocData parse_class_doc_comment(int p_line, bool p_single_line = false);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 public:
 	Error parse(const String &p_source_code, const String &p_script_path, bool p_for_completion, bool p_parse_body = true);
@@ -1710,14 +1710,14 @@ public:
 	const List<GDScriptWarning> &get_warnings() const { return warnings; }
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	static HashMap<String, String> theme_color_names;
 
 	HashMap<int, GDScriptTokenizer::CommentData> comment_data;
 
 	const HashSet<int> &get_unsafe_lines() const { return unsafe_lines; }
 	int get_last_line_number() const { return current.end_line; }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	GDScriptParser();
 	~GDScriptParser();

@@ -204,7 +204,7 @@ def get_opts():
 
     return [
         ("mingw_prefix", "MinGW prefix", mingw),
-        EnumVariable("windows_subsystem", "Windows subsystem", "gui", ["gui", "console"], ignorecase=2),
+        EnumVariable("windows_subsystem", "Windows subsystem", "auto", ["auto", "gui", "console"], ignorecase=2),
         ("msvc_version", "MSVC version to use. Handled automatically by SCons if omitted.", ""),
         ("mssdk_version", "Windows SDK version to use. Handled automatically by SCons if omitted.", ""),
         BoolVariable("use_mingw", "Use the Mingw compiler, even if MSVC is installed.", False),
@@ -540,7 +540,7 @@ def configure_msvc(env: "SConsEnvironment"):
                 )
                 env["angle"] = False
 
-    if env["target"] in ["editor", "template_debug"]:
+    if env["target"] in ["authoring", "editor", "template_debug"]:
         LIBS += ["psapi", "dbghelp"]
 
     if env["use_llvm"]:
@@ -978,6 +978,9 @@ def configure(env: "SConsEnvironment"):
 
     if env["prefer_high_performance_gpu"]:
         env.Append(CPPDEFINES=["ENABLE_PREFER_HIGH_PERFORMANCE_GPU"])
+
+    if env["windows_subsystem"] == "auto":
+        env["windows_subsystem"] = "console" if env.authoring_build else "gui"
 
     env.msvc = "mingw" not in env["TOOLS"]
     if env.msvc:

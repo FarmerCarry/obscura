@@ -396,3 +396,13 @@ $RECYCLE.BIN/
 *.msp
 *.lnk
 *.generated.props
+
+##################################
+### Agent-native local outputs ###
+##################################
+.agents/staging/
+.agents/audit_*.json
+.agents/*_runtime_classdb.json
+templates/
+qa/
+

@@ -42,7 +42,7 @@ env_fbx.add_source_files(module_obj, "structures/*.cpp")
 
 SConscript("extensions/SCsub")
 
-if env.editor_build:
+if env.editor_build or env.authoring_build:
     env_fbx.add_source_files(module_obj, "editor/*.cpp")
 
 env.modules_sources += module_obj

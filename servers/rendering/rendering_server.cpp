@@ -1810,7 +1810,7 @@ Array RenderingServer::mesh_create_arrays_from_surface_data(const RenderingServe
 }
 
 Rect2 RenderingServer::debug_canvas_item_get_rect(RID p_item) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	return _debug_canvas_item_get_rect(p_item);
 #else
 	return Rect2();
@@ -2150,7 +2150,7 @@ Vector<uint8_t> _convert_surface_version_1_to_surface_version_2(uint64_t p_forma
 	return new_vertex_data;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void RenderingServer::set_surface_upgrade_callback(SurfaceUpgradeCallback p_callback) {
 	surface_upgrade_callback = p_callback;
 }
@@ -2165,7 +2165,7 @@ void RenderingServer::fix_surface_compatibility(RenderingServerTypes::SurfaceDat
 	uint64_t surface_version = p_surface.format & (RSE::ARRAY_FLAG_FORMAT_VERSION_MASK << RSE::ARRAY_FLAG_FORMAT_VERSION_SHIFT);
 	ERR_FAIL_COND_MSG(surface_version > RSE::ARRAY_FLAG_FORMAT_CURRENT_VERSION, "Cannot convert surface with version provided (" + itos((surface_version >> RSE::ARRAY_FLAG_FORMAT_VERSION_SHIFT) & RSE::ARRAY_FLAG_FORMAT_VERSION_MASK) + ") to current version (" + itos((RSE::ARRAY_FLAG_FORMAT_CURRENT_VERSION >> RSE::ARRAY_FLAG_FORMAT_VERSION_SHIFT) & RSE::ARRAY_FLAG_FORMAT_VERSION_MASK) + ")");
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Editor callback to ask user about re-saving all meshes.
 	if (surface_upgrade_callback && warn_on_surface_upgrade) {
 		surface_upgrade_callback();
@@ -2232,7 +2232,7 @@ void RenderingServer::fix_surface_compatibility(RenderingServerTypes::SurfaceDat
 }
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void RenderingServer::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	const String pf = p_function;
 	if (p_idx == 0) {

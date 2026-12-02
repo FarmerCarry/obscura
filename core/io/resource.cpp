@@ -627,7 +627,7 @@ RID Resource::get_rid() const {
 	return ret;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 uint32_t Resource::hash_edited_version_for_preview() const {
 	uint32_t hash = hash_murmur3_one_32(get_edited_version());
@@ -701,7 +701,7 @@ void Resource::set_as_translation_remapped(bool p_remapped) {
 
 // Helps keep IDs the same when loading/saving scenes. An empty ID clears the entry, and an empty ID is returned when not found.
 void Resource::set_resource_id_for_path(const String &p_referrer_path, const String &p_resource_path, const String &p_id) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_id.is_empty()) {
 		ResourceCache::path_cache_lock.write_lock();
 		ResourceCache::resource_path_cache[p_referrer_path].erase(p_resource_path);
@@ -715,7 +715,7 @@ void Resource::set_resource_id_for_path(const String &p_referrer_path, const Str
 }
 
 String Resource::get_id_for_path(const String &p_referrer_path) const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ResourceCache::path_cache_lock.read_lock();
 	if (ResourceCache::resource_path_cache[p_referrer_path].has(get_path())) {
 		String result = ResourceCache::resource_path_cache[p_referrer_path][get_path()];
@@ -802,12 +802,12 @@ Resource::~Resource() {
 }
 
 HashMap<String, Resource *> ResourceCache::resources;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 HashMap<String, HashMap<String, String>> ResourceCache::resource_path_cache;
 #endif
 
 Mutex ResourceCache::lock;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 RWLock ResourceCache::path_cache_lock;
 #endif
 

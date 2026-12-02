@@ -30,7 +30,7 @@
 
 #pragma once
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "core/error/error_list.h"
 #include "core/string/ustring.h"

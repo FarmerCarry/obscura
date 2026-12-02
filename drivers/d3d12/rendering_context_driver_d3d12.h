@@ -125,3 +125,5 @@ public:
 	RenderingContextDriverD3D12();
 	virtual ~RenderingContextDriverD3D12() override;
 };
+
+RenderingContextDriver *rendering_context_driver_d3d12_create();

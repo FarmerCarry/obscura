@@ -475,7 +475,7 @@ if env["builtin_icu4c"]:
     ]
     thirdparty_sources = [thirdparty_dir + file for file in thirdparty_sources]
 
-    if env.editor_build:
+    if env.editor_build or env.authoring_build:
         icudata = env_icu.CommandNoCache(
             "#thirdparty/icu4c/icudata.gen.h",
             "#thirdparty/icu4c/icudt_godot.dat",
@@ -511,7 +511,7 @@ if env["builtin_icu4c"]:
             ("U_LIB_SUFFIX_C_NAME", "_godot"),
         ]
     )
-    if env.editor_build:
+    if env.editor_build or env.authoring_build:
         env_text_server_adv.Append(CPPDEFINES=["ICU_STATIC_DATA"])
 
     env_text_server_adv.Prepend(CPPPATH=["#thirdparty/icu4c/common/", "#thirdparty/icu4c/i18n/"])

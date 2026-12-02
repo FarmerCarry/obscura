@@ -39,8 +39,8 @@
 #include "core/templates/pair.h"
 #include "core/version.h"
 
-#ifdef TOOLS_ENABLED
-#include "editor/doc/editor_help.h"
+#ifdef AUTHORING_ENABLED
+#include "authoring/core/doc_registry.h"
 
 static String get_builtin_or_variant_type_name(const Variant::Type p_type) {
 	if (p_type == Variant::NIL) {
@@ -482,7 +482,7 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 	}
 
 	if (p_include_docs) {
-		EditorHelp::generate_doc(false);
+		DocRegistry::generate_doc(false);
 	}
 
 	{
@@ -493,7 +493,7 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 
 		const DocData::ClassDoc *global_scope_doc = nullptr;
 		if (p_include_docs) {
-			global_scope_doc = EditorHelp::get_doc_data()->class_list.getptr("@GlobalScope");
+			global_scope_doc = DocRegistry::get_doc_data()->class_list.getptr("@GlobalScope");
 			CRASH_COND_MSG(!global_scope_doc, "Could not find '@GlobalScope' in DocData.");
 		}
 
@@ -564,7 +564,7 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 
 		const DocData::ClassDoc *global_scope_doc = nullptr;
 		if (p_include_docs) {
-			global_scope_doc = EditorHelp::get_doc_data()->class_list.getptr("@GlobalScope");
+			global_scope_doc = DocRegistry::get_doc_data()->class_list.getptr("@GlobalScope");
 			CRASH_COND_MSG(!global_scope_doc, "Could not find '@GlobalScope' in DocData.");
 		}
 
@@ -641,7 +641,7 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 
 			DocData::ClassDoc *builtin_doc = nullptr;
 			if (p_include_docs && d["name"] != "Nil") {
-				builtin_doc = EditorHelp::get_doc_data()->class_list.getptr(d["name"]);
+				builtin_doc = DocRegistry::get_doc_data()->class_list.getptr(d["name"]);
 				CRASH_COND_MSG(!builtin_doc, vformat("Could not find '%s' in DocData.", d["name"]));
 			}
 
@@ -931,7 +931,7 @@ Dictionary GDExtensionAPIDump::generate_extension_api(bool p_include_docs) {
 
 			DocData::ClassDoc *class_doc = nullptr;
 			if (p_include_docs) {
-				class_doc = EditorHelp::get_doc_data()->class_list.getptr(class_name);
+				class_doc = DocRegistry::get_doc_data()->class_list.getptr(class_name);
 				CRASH_COND_MSG(!class_doc, vformat("Could not find '%s' in DocData.", class_name));
 			}
 
@@ -1690,4 +1690,4 @@ Error GDExtensionAPIDump::validate_extension_json_file(const String &p_path) {
 	}
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

@@ -42,7 +42,6 @@
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/themes/editor_scale.h"
 #include "scene/resources/image_texture.h"
 
 #include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
@@ -470,7 +469,7 @@ bool EditorExportPlatformWeb::has_valid_project_configuration(const Ref<EditorEx
 
 	if (p_preset->get("vram_texture_compression/for_mobile")) {
 		if (!ResourceImporterTextureSettings::should_import_etc2_astc()) {
-			if (EditorNode::is_cmdline_mode()) {
+			if (true) {
 				err += TTR("ETC2/ASTC texture compression is required for Web export. In the Project Settings, search for 'ETC2' in the search field, or enable 'Advanced Settings', and go to Rendering > Textures > VRAM Compression to enable 'Import ETC2 ASTC'.") + "\n";
 			}
 			valid = false;
@@ -916,27 +915,7 @@ String EditorExportPlatformWeb::get_debug_protocol() const {
 }
 
 void EditorExportPlatformWeb::initialize() {
-	if (EditorNode::get_singleton()) {
-		server.instantiate();
-
-		Ref<Image> img = memnew(Image);
-		const bool upsample = !Math::is_equal_approx(Math::round(EDSCALE), EDSCALE);
-
-		ImageLoaderSVG::create_image_from_string(img, _web_logo_svg, EDSCALE, upsample, HashMap<Color, Color>());
-		logo = ImageTexture::create_from_image(img);
-
-		ImageLoaderSVG::create_image_from_string(img, _web_run_icon_svg, EDSCALE, upsample, HashMap<Color, Color>());
-		run_icon = ImageTexture::create_from_image(img);
-
-		Ref<Theme> theme = EditorNode::get_singleton()->get_editor_theme();
-		if (theme.is_valid()) {
-			stop_icon = theme->get_icon(SNAME("Stop"), EditorStringName(EditorIcons));
-			restart_icon = theme->get_icon(SNAME("Reload"), EditorStringName(EditorIcons));
-		} else {
-			stop_icon.instantiate();
-			restart_icon.instantiate();
-		}
-	}
+	server.instantiate();
 }
 
 EditorExportPlatformWeb::~EditorExportPlatformWeb() {

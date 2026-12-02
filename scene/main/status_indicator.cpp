@@ -37,7 +37,7 @@
 
 void StatusIndicator::_notification(int p_what) {
 	ERR_MAIN_THREAD_GUARD;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		return;
 	}
@@ -156,7 +156,7 @@ void StatusIndicator::set_visible(bool p_visible) {
 		return;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		return;
 	}

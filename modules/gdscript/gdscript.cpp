@@ -44,7 +44,7 @@
 #include "core/object/class_db.h"
 #include "core/templates/rb_set.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/gdscript_docgen.h"
 #endif
 
@@ -62,7 +62,7 @@
 #include "scene/resources/packed_scene.h"
 #include "scene/scene_string_names.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/extension/gdextension_manager.h"
 #include "editor/file_system/editor_paths.h"
 #endif
@@ -255,7 +255,7 @@ Variant GDScript::_new(const Variant **p_args, int p_argcount, Callable::CallErr
 }
 
 bool GDScript::can_instantiate() const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	return valid && !_is_abstract && (tool || ScriptServer::is_scripting_enabled()) && !Engine::get_singleton()->is_recovery_mode_hint();
 #else
 	return valid && !_is_abstract;
@@ -286,7 +286,7 @@ struct _GDScriptMemberSort {
 	_FORCE_INLINE_ bool operator<(const _GDScriptMemberSort &p_member) const { return index < p_member.index; }
 };
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 void GDScript::_placeholder_erased(PlaceHolderScriptInstance *p_placeholder) {
 	placeholders.erase(p_placeholder);
@@ -335,9 +335,9 @@ void GDScript::_get_script_property_list(List<PropertyInfo> *r_list, bool p_incl
 			props.push_front(sptr->member_indices[msort[i].name].property_info);
 		}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		r_list->push_back(sptr->get_class_category());
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		for (const PropertyInfo &E : props) {
 			r_list->push_back(E);
@@ -389,7 +389,7 @@ MethodInfo GDScript::get_method_info(const StringName &p_method) const {
 }
 
 bool GDScript::get_property_default_value(const StringName &p_property, Variant &r_value) const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 	HashMap<StringName, Variant>::ConstIterator E = member_default_values_cache.find(p_property);
 	if (E) {
@@ -427,7 +427,7 @@ ScriptInstance *GDScript::instance_create(Object *p_this) {
 }
 
 PlaceHolderScriptInstance *GDScript::placeholder_instance_create(Object *p_this) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	PlaceHolderScriptInstance *si = memnew(PlaceHolderScriptInstance(GDScriptLanguage::get_singleton(), Ref<Script>(this), p_this));
 	placeholders.insert(si);
 	_update_exports(nullptr, false, si);
@@ -450,12 +450,12 @@ void GDScript::set_source_code(const String &p_code) {
 		return;
 	}
 	source = p_code;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	source_changed_cache = true;
 #endif
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void GDScript::_update_exports_values(HashMap<StringName, Variant> &values, List<PropertyInfo> &propnames) {
 	for (const KeyValue<StringName, Variant> &E : member_default_values_cache) {
 		values[E.key] = E.value;
@@ -497,7 +497,7 @@ String GDScript::get_class_icon_path() const {
 #endif
 
 bool GDScript::_update_exports(bool *r_err, bool p_recursive_call, PlaceHolderScriptInstance *p_instance_to_update, bool p_base_exports_changed) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 	static Vector<GDScript *> base_caches;
 	if (!p_recursive_call) {
@@ -628,12 +628,12 @@ bool GDScript::_update_exports(bool *r_err, bool p_recursive_call, PlaceHolderSc
 }
 
 void GDScript::update_exports() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_update_exports_down(false);
 #endif
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void GDScript::_update_exports_down(bool p_base_exports_changed) {
 	bool cyclic_error = false;
 	bool changed = _update_exports(&cyclic_error, false, nullptr, p_base_exports_changed);
@@ -709,7 +709,7 @@ void GDScript::_static_default_init() {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 void GDScript::_save_old_static_data() {
 	old_static_variables_indices = static_variables_indices;
@@ -765,7 +765,7 @@ Error GDScript::reload(bool p_keep_state) {
 	}
 
 	// Loading a template, don't parse.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (EditorPaths::get_singleton() && basedir.begins_with(EditorPaths::get_singleton()->get_project_script_templates_dir())) {
 		reloading = false;
 		return OK;
@@ -802,7 +802,7 @@ Error GDScript::reload(bool p_keep_state) {
 
 	bool can_run = ScriptServer::is_scripting_enabled() || is_tool();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_keep_state && can_run && is_script_valid()) {
 		_save_old_static_data();
 	}
@@ -870,7 +870,7 @@ Error GDScript::reload(bool p_keep_state) {
 		}
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Done after compilation because it needs the GDScript object's inner class GDScript objects,
 	// which are made by calling make_scripts() within compiler.compile() above.
 	GDScriptDocGen::generate_docs(this, parser.get_tree());
@@ -893,7 +893,7 @@ Error GDScript::reload(bool p_keep_state) {
 		}
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (can_run && p_keep_state) {
 		_restore_old_static_data();
 	}
@@ -1167,11 +1167,11 @@ Error GDScript::load_source_code(const String &p_path) {
 	source = s;
 	path = p_path;
 	path_valid = true;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	source_changed_cache = true;
 	set_edited(false);
 	set_last_modified_time(FileAccess::get_modified_time(path));
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	return OK;
 }
 
@@ -1293,7 +1293,7 @@ bool GDScript::has_script_signal(const StringName &p_signal) const {
 	if (base.is_valid()) {
 		return base->has_script_signal(p_signal);
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	else if (base_cache.is_valid()) {
 		return base_cache->has_script_signal(p_signal);
 	}
@@ -1313,7 +1313,7 @@ void GDScript::_get_script_signal_list(List<MethodInfo> *r_list, bool p_include_
 	if (base.is_valid()) {
 		base->get_script_signal_list(r_list);
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	else if (base_cache.is_valid()) {
 		base_cache->get_script_signal_list(r_list);
 	}
@@ -1484,7 +1484,7 @@ void GDScript::clear() {
 
 	_save_orphaned_subclasses();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Clearing inner class doc, script doc only cleared when the script source deleted.
 	if (_owner) {
 		_clear_doc();
@@ -1497,7 +1497,7 @@ void GDScript::clear() {
 	}
 	functions_to_clear.clear();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	base_cache = Ref<GDScript>();
 #endif
 	base = Ref<GDScript>();
@@ -1843,9 +1843,9 @@ void GDScriptInstance::get_property_list(List<PropertyInfo> *r_properties) const
 			props.push_front(sptr->member_indices[msort[i].name].property_info);
 		}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		r_properties->push_back(sptr->get_class_category());
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		for (PropertyInfo &prop : props) {
 			validate_property(prop);
@@ -2179,12 +2179,12 @@ void GDScriptLanguage::init() {
 		_add_global(E.name, E.ptr);
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		GDExtensionManager::get_singleton()->connect("extension_loaded", callable_mp(this, &GDScriptLanguage::_extension_loaded));
 		GDExtensionManager::get_singleton()->connect("extension_unloading", callable_mp(this, &GDScriptLanguage::_extension_unloading));
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #ifdef DEBUG_ENABLED
 	GDScriptParser::update_project_settings();
@@ -2203,7 +2203,7 @@ void GDScriptLanguage::init() {
 #endif // TESTS_ENABLED
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void GDScriptLanguage::_extension_loaded(const Ref<GDExtension> &p_extension) {
 	List<StringName> class_list;
 	ClassDB::get_extension_class_list(p_extension, &class_list);
@@ -2489,7 +2489,7 @@ void GDScriptLanguage::reload_all_scripts() {
 			}
 		}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (Engine::get_singleton()->is_editor_hint()) {
 			// Reload all pointers to existing singletons so that tool scripts can work with the reloaded extensions.
 			List<Engine::Singleton> singletons;
@@ -2500,7 +2500,7 @@ void GDScriptLanguage::reload_all_scripts() {
 				}
 			}
 		}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	}
 
 	reload_scripts(scripts);
@@ -2543,7 +2543,7 @@ void GDScriptLanguage::reload_scripts(const Array &p_scripts) {
 	for (KeyValue<Ref<GDScript>, HashMap<ObjectID, List<Pair<StringName, Variant>>>> &E : to_reload) {
 		Ref<GDScript> scr = E.key;
 		print_verbose("GDScript: Reloading: " + scr->get_path());
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		bool was_tool = scr->is_tool();
 #endif
 		if (scr->is_built_in()) {
@@ -2561,7 +2561,7 @@ void GDScriptLanguage::reload_scripts(const Array &p_scripts) {
 		}
 		scr->reload(true);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		// If @tool is added/removed, we reconstruct the instance
 		// This changes a placeholder instance to an actual instance or vice versa.
 		if (was_tool != scr->is_tool()) {
@@ -2610,7 +2610,7 @@ void GDScriptLanguage::reload_scripts(const Array &p_scripts) {
 #endif // DEBUG_ENABLED
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void GDScriptLanguage::_prepare_script_for_reload(const Ref<GDScript> &p_script, HashMap<ObjectID, List<Pair<StringName, Variant>>> &p_map) {
 	MutexLock lock(mutex);
 	while (p_script->instances.first()) {

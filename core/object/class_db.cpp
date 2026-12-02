@@ -67,7 +67,7 @@ HashMap<StringName, ClassDB::ClassInfo> ClassDB::classes;
 HashMap<StringName, StringName> ClassDB::resource_base_extensions;
 HashMap<StringName, StringName> ClassDB::compat_classes;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 HashMap<StringName, ObjectGDExtension> ClassDB::placeholder_extensions;
 
 class PlaceholderExtensionInstance {
@@ -204,7 +204,7 @@ public:
 
 		obj->_reset_gdtype();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (obj->_extension->track_instance) {
 			obj->_extension->track_instance(obj->_extension->tracking_userdata, obj);
 		}
@@ -258,7 +258,7 @@ void ClassDB::get_class_list(LocalVector<StringName> &p_classes) {
 	sorter.sort(&p_classes[p_classes.size() - classes.size()], classes.size());
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 // This function only sorts items added by this function.
 // If `p_classes` is not empty before calling and a global sort is needed, caller must handle that separately.
 void ClassDB::get_extensions_class_list(LocalVector<StringName> &p_classes) {
@@ -586,14 +586,14 @@ Object *ClassDB::_instantiate_internal(const StringName &p_class, bool p_require
 		ERR_FAIL_NULL_V_MSG(ti->creation_func, nullptr, vformat("Class '%s' or its base class cannot be instantiated.", String(p_class)));
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if ((ti->api == API_EDITOR || ti->api == API_EDITOR_EXTENSION) && !Engine::get_singleton()->is_editor_hint()) {
 		ERR_PRINT(vformat("Class '%s' can only be instantiated by editor.", String(p_class)));
 		return nullptr;
 	}
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Try to create placeholder.
 	if (!p_require_real_class && ti->is_runtime && Engine::get_singleton()->is_editor_hint()) {
 		bool can_create_placeholder = false;
@@ -617,7 +617,7 @@ Object *ClassDB::_instantiate_internal(const StringName &p_class, bool p_require
 			return _instantiate_from_gdextension(extension, p_notify_postinitialize, p_with_refcount);
 		}
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	if (ti->gdextension && ti->gdextension->create_instance3) {
 		ObjectGDExtension *extension = ti->gdextension;
@@ -699,7 +699,7 @@ Object *ClassDB::instantiate_without_postinitialization_with_refcount(const Stri
 	return _instantiate_internal(p_class, true, false, true, true);
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 ObjectGDExtension *ClassDB::get_placeholder_extension(const StringName &p_class) {
 	ObjectGDExtension *placeholder_extension = placeholder_extensions.getptr(p_class);
 	if (placeholder_extension) {
@@ -820,7 +820,7 @@ void ClassDB::set_object_extension_instance(Object *p_object, const StringName &
 
 	p_object->_reset_gdtype();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_object->_extension->track_instance) {
 		p_object->_extension->track_instance(p_object->_extension->tracking_userdata, p_object);
 	}
@@ -832,7 +832,7 @@ bool ClassDB::can_instantiate(const StringName &p_class) {
 
 	ClassInfo *ti = classes.getptr(p_class);
 	ERR_FAIL_NULL_V_MSG(ti, false, vformat("Cannot get class '%s'.", String(p_class)));
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if ((ti->api == API_EDITOR || ti->api == API_EDITOR_EXTENSION) && !Engine::get_singleton()->is_editor_hint()) {
 		return false;
 	}
@@ -865,7 +865,7 @@ bool ClassDB::is_virtual(const StringName &p_class) {
 	ClassInfo *ti = classes.getptr(p_class);
 	ERR_FAIL_NULL_V_MSG(ti, false, vformat("Cannot get class '%s'.", String(p_class)));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if ((ti->api == API_EDITOR || ti->api == API_EDITOR_EXTENSION) && !Engine::get_singleton()->is_editor_hint()) {
 		return false;
 	}
@@ -1352,7 +1352,7 @@ void ClassDB::set_property_default_value(const StringName &p_class, const String
 }
 
 void ClassDB::add_linked_property(const StringName &p_class, const String &p_property, const String &p_linked_property) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Locker::Lock lock(Locker::STATE_READ); // Doesn't modify ClassDB stuff.
 	ClassInfo *type = classes.getptr(p_class);
 	ERR_FAIL_NO_CLASS(type, p_class);
@@ -1394,7 +1394,7 @@ void ClassDB::get_property_list(const StringName &p_class, List<PropertyInfo> *p
 }
 
 void ClassDB::get_linked_properties_info(const StringName &p_class, const StringName &p_property, List<StringName> *r_properties, bool p_no_inheritance) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ClassInfo *check = classes.getptr(p_class);
 	while (check) {
 		if (!check->linked_properties.has(p_property)) {
@@ -1821,7 +1821,7 @@ bool ClassDB::is_class_runtime(const StringName &p_class) {
 	return ti->is_runtime;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void ClassDB::add_class_dependency(const StringName &p_class, const StringName &p_dependency) {
 	Locker::Lock lock(Locker::STATE_WRITE);
 
@@ -1843,7 +1843,7 @@ void ClassDB::get_class_dependencies(const StringName &p_class, List<StringName>
 		r_rependencies->push_back(dep);
 	}
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 void ClassDB::add_resource_base_extension(const StringName &p_extension, const StringName &p_class) {
 	if (resource_base_extensions.has(p_extension)) {
@@ -1977,7 +1977,7 @@ void ClassDB::register_extension_class(ObjectGDExtension *p_extension) {
 
 	ClassInfo *parent = classes.getptr(p_extension->parent_class_name);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// @todo This is a limitation of the current implementation, but it should be possible to remove.
 	ERR_FAIL_COND_MSG(p_extension->is_runtime && parent->gdextension && !parent->is_runtime, vformat("Extension runtime class '%s' cannot descend from '%s' which isn't also a runtime class.", String(p_extension->class_name), parent->gdtype->get_name()));
 #endif
@@ -2008,7 +2008,7 @@ void ClassDB::register_extension_class(ObjectGDExtension *p_extension) {
 		}
 	}
 	c.reloadable = p_extension->reloadable;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	c.is_runtime = p_extension->is_runtime;
 #endif
 
@@ -2034,7 +2034,7 @@ void ClassDB::unregister_extension_class(const StringName &p_class) {
 	classes.erase(p_class);
 	default_values_cached.erase(p_class);
 	default_values.erase(p_class);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	placeholder_extensions.erase(p_class);
 #endif
 }

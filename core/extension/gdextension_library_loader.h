@@ -49,7 +49,7 @@ private:
 	String library_path;
 	String entry_symbol;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool is_reloadable = false;
 #endif
 
@@ -57,7 +57,7 @@ private:
 
 	HashMap<String, String> class_icon_paths;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	uint64_t resource_last_modified_time = 0;
 	uint64_t library_last_modified_time = 0;
 

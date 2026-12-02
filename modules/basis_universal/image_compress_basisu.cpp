@@ -42,7 +42,7 @@ GODOT_GCC_WARNING_IGNORE("-Wshadow")
 GODOT_GCC_WARNING_IGNORE("-Wunused-value")
 
 #include <transcoder/basisu_transcoder.h>
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include <encoder/basisu_comp.h>
 
 static Mutex init_mutex;
@@ -55,7 +55,7 @@ void basis_universal_init() {
 	basist::basisu_transcoder_init();
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 Vector<uint8_t> basis_universal_packer(const Ref<Image> &p_image, Image::UsedChannels p_channels, const Image::BasisUniversalPackerParams &p_basisu_params) {
 	init_mutex.lock();
 	if (!initialized) {
@@ -215,7 +215,7 @@ Vector<uint8_t> basis_universal_packer(const Ref<Image> &p_image, Image::UsedCha
 
 	return basisu_data;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 Ref<Image> basis_universal_unpacker_ptr(const uint8_t *p_data, int p_size) {
 	uint64_t start_time = OS::get_singleton()->get_ticks_msec();

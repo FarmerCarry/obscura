@@ -47,7 +47,7 @@
 
 #include "modules/gdscript/gdscript_parser.h"
 
-#if defined(TOOLS_ENABLED) && !defined(DISABLE_DEPRECATED)
+#if defined(AUTHORING_ENABLED) && !defined(DISABLE_DEPRECATED)
 #define SUGGEST_GODOT4_RENAMES
 #include "editor/project_upgrade/renames_map_3_to_4.h"
 #endif
@@ -1789,9 +1789,9 @@ void GDScriptAnalyzer::resolve_function_signature(GDScriptParser::FunctionNode *
 	resolving_datatype.kind = GDScriptParser::DataType::RESOLVING;
 	p_function->return_type_constraint = resolving_datatype;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	int default_value_count = 0;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	for (GDScriptParser::ParameterNode *param : p_function->parameters) {
 		resolve_parameter(param);
@@ -1801,9 +1801,9 @@ void GDScriptAnalyzer::resolve_function_signature(GDScriptParser::FunctionNode *
 #endif // DEBUG_ENABLED
 
 		if (param->initializer) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			default_value_count++;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 			if (param->initializer->is_constant) {
 				p_function->default_arg_values.push_back(param->initializer->reduced_value);
@@ -1873,7 +1873,7 @@ void GDScriptAnalyzer::resolve_function_signature(GDScriptParser::FunctionNode *
 			p_function->return_type_constraint = return_type;
 		}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		// Check if the function signature matches the parent. If not it's an error since it breaks polymorphism.
 		// Not for the constructor which can vary in signature.
 		GDScriptParser::DataType base_type = parser->current_class->base_type;
@@ -1989,7 +1989,7 @@ void GDScriptAnalyzer::resolve_function_signature(GDScriptParser::FunctionNode *
 			}
 #endif // DEBUG_ENABLED
 		}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	}
 
 #ifdef DEBUG_ENABLED
@@ -6578,7 +6578,7 @@ void GDScriptAnalyzer::push_error(const String &p_message, const GDScriptParser:
 }
 
 void GDScriptAnalyzer::mark_node_unsafe(const GDScriptParser::Node *p_node) const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_node == nullptr) {
 		return;
 	}
@@ -6586,7 +6586,7 @@ void GDScriptAnalyzer::mark_node_unsafe(const GDScriptParser::Node *p_node) cons
 	for (int i = p_node->start_line; i <= p_node->end_line; i++) {
 		parser->unsafe_lines.insert(i);
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 void GDScriptAnalyzer::downgrade_node_type_source(GDScriptParser::ExpressionNode *p_node) {

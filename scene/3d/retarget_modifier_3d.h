@@ -72,9 +72,9 @@ private:
 	void _reset_child_skeleton_poses();
 	void _reset_child_skeletons();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void _force_update_child_skeletons();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	void cache_rests_with_reset();
 	void cache_rests();
@@ -122,7 +122,7 @@ public:
 	void set_profile(Ref<SkeletonProfile> p_profile);
 	Ref<SkeletonProfile> get_profile() const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual bool is_processed_on_saving() const override { return true; }
 #endif
 

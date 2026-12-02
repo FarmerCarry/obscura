@@ -75,7 +75,7 @@ class EditorExportPlatformAndroid : public EditorExportPlatform {
 	struct APKExportData {
 		EditorExportPlatform::PackData pd;
 		zipFile apk;
-		EditorProgress *ep = nullptr;
+		struct AuthoringProgress *ep = nullptr;
 	};
 
 	struct FeatureInfo {
@@ -262,7 +262,7 @@ public:
 
 	void get_command_line_flags(const Ref<EditorExportPreset> &p_preset, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, Vector<uint8_t> &r_command_line_flags);
 
-	Error sign_apk(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &export_path, EditorProgress &ep);
+	Error sign_apk(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &export_path, AuthoringProgress &ep);
 
 	void _clear_assets_directory(const Ref<EditorExportPreset> &p_preset);
 

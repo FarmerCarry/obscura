@@ -41,7 +41,7 @@ void initialize_raycast_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	LightmapRaycasterEmbree::make_default_raycaster();
 	StaticRaycasterEmbree::make_default_raycaster();
 #endif
@@ -54,7 +54,7 @@ void uninitialize_raycast_module(ModuleInitializationLevel p_level) {
 	}
 
 	memdelete(raycast_occlusion_cull);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	StaticRaycasterEmbree::free();
 #endif
 }

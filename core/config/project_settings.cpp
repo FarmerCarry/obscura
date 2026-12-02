@@ -48,11 +48,11 @@
 #include "core/variant/variant_parser.h"
 #include "core/version.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/config/engine.h"
 
 #include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 ProjectSettings *ProjectSettings::get_singleton() {
 	return singleton;
@@ -75,7 +75,7 @@ String ProjectSettings::get_imported_files_path() const {
 	return get_project_data_path().path_join("imported");
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 // Returns the features that a project must have when opened with this build of Godot.
 // This is used by the project manager to provide the initial_settings for config/features.
 const PackedStringArray ProjectSettings::get_required_features() {
@@ -156,7 +156,7 @@ const PackedStringArray ProjectSettings::_trim_to_supported_features(const Packe
 	features.sort();
 	return features;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 String ProjectSettings::localize_path(const String &p_path) const {
 	String path = p_path.simplify_path();
@@ -518,7 +518,7 @@ void ProjectSettings::_get_property_list(List<PropertyInfo> *p_list) const {
 			pi.name = base.name;
 			pi.usage = base.flags;
 			p_list->push_back(pi);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		} else if (base.name.begins_with(EDITOR_SETTING_OVERRIDE_PREFIX)) {
 			PropertyInfo info(base.type, base.name, PROPERTY_HINT_NONE, "", base.flags);
 
@@ -1213,7 +1213,7 @@ Error ProjectSettings::_save_custom_bnd(const String &p_file) { // add other par
 	return save_custom(p_file);
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 bool _csproj_exists(const String &p_root_dir) {
 	Ref<DirAccess> dir = DirAccess::open(p_root_dir);
 	ERR_FAIL_COND_V(dir.is_null(), false);
@@ -1229,12 +1229,12 @@ bool _csproj_exists(const String &p_root_dir) {
 
 	return false;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 Error ProjectSettings::save_custom(const String &p_path, const CustomMap &p_custom, const Vector<String> &p_custom_features, bool p_merge_with_current) {
 	ERR_FAIL_COND_V_MSG(p_path.is_empty(), ERR_INVALID_PARAMETER, "Project settings save path cannot be empty.");
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	PackedStringArray project_features = get_setting("application/config/features");
 	// If there is no feature list currently present, force one to generate.
 	if (project_features.is_empty()) {
@@ -1262,7 +1262,7 @@ Error ProjectSettings::save_custom(const String &p_path, const CustomMap &p_cust
 	}
 	project_features = _trim_to_supported_features(project_features);
 	set_setting("application/config/features", project_features);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	RBSet<_VCSort> vclist;
 
@@ -1455,7 +1455,7 @@ void ProjectSettings::refresh_global_class_list() {
 	Ref<ConfigFile> cf;
 	cf.instantiate();
 	if (cf->load(get_global_class_list_path()) != OK) {
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 		// Script classes can't be recreated in exported project, so print an error.
 		ERR_PRINT("Could not load global script cache.");
 #endif
@@ -1500,7 +1500,7 @@ TypedArray<Dictionary> ProjectSettings::get_global_class_list() {
 	if (cf->load(get_global_class_list_path()) == OK) {
 		global_class_list = cf->get_value("", "list", Array());
 	} else {
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 		// Script classes can't be recreated in exported project, so print an error.
 		ERR_PRINT("Could not load global script cache.");
 #endif
@@ -1632,7 +1632,7 @@ const HashMap<StringName, HashSet<StringName>> &ProjectSettings::get_scene_group
 	return scene_groups_cache;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void ProjectSettings::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	const String pf = p_function;
 	if (p_idx == 0) {
@@ -1722,7 +1722,7 @@ ProjectSettings::ProjectSettings() {
 	CRASH_COND_MSG(singleton != nullptr, "Instantiating a new ProjectSettings singleton is not supported.");
 	singleton = this;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Available only at runtime in editor builds. Needs to be processed before anything else to work properly.
 	if (!Engine::get_singleton()->is_editor_hint()) {
 		String editor_features = OS::get_singleton()->get_environment("GODOT_EDITOR_CUSTOM_FEATURES");
@@ -1860,7 +1860,7 @@ ProjectSettings::ProjectSettings() {
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "gui/timers/incremental_search_max_interval_msec", PROPERTY_HINT_RANGE, "0,10000,1,or_greater"), 2000);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "gui/timers/tooltip_delay_sec", PROPERTY_HINT_RANGE, "0,5,0.01,or_greater"), 0.5);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	GLOBAL_DEF("gui/timers/tooltip_delay_sec.editor_hint", 0.5);
 #endif
 

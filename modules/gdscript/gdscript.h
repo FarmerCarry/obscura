@@ -132,7 +132,7 @@ private:
 
 	void _recurse_replace_function_ptrs(const HashMap<GDScriptFunction *, GDScriptFunction *> &p_replacements) const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// For static data storage during hot-reloading.
 	HashMap<StringName, MemberInfo> old_static_variables_indices;
 	Vector<Variant> old_static_variables;
@@ -187,7 +187,7 @@ private:
 
 	String _get_debug_path() const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashSet<PlaceHolderScriptInstance *> placeholders;
 	//void _update_placeholder(PlaceHolderScriptInstance *p_placeholder);
 	virtual void _placeholder_erased(PlaceHolderScriptInstance *p_placeholder) override;
@@ -283,11 +283,11 @@ public:
 	virtual void set_source_code(const String &p_code) override;
 	virtual void update_exports() override;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual StringName get_doc_class_name() const override { return doc_class_name; }
 	virtual Vector<DocData::ClassDoc> get_documentation() const override { return docs; }
 	virtual String get_class_icon_path() const override;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual Error reload(bool p_keep_state = false) override;
 
@@ -315,7 +315,7 @@ public:
 	virtual ScriptLanguage *get_language() const override;
 
 	virtual int get_member_line(const StringName &p_member) const override {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (member_lines.has(p_member)) {
 			return member_lines[p_member];
 		}
@@ -328,7 +328,7 @@ public:
 
 	virtual const Variant get_rpc_config() const override;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual bool is_placeholder_fallback_enabled() const override { return placeholder_fallback_enabled; }
 #endif
 
@@ -457,7 +457,7 @@ class GDScriptLanguage : public ScriptLanguage {
 
 	HashMap<String, ObjectID> orphan_subclasses;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void _extension_loaded(const Ref<GDExtension> &p_extension);
 	void _extension_unloading(const Ref<GDExtension> &p_extension);
 #endif
@@ -592,9 +592,9 @@ public:
 	virtual void finish() override;
 
 	/* EDITOR FUNCTIONS */
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual EditorLanguage *get_editor_language() override;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual Vector<String> get_reserved_words() const override;
 	virtual bool is_control_flow_keyword(const String &p_keywords) const override;

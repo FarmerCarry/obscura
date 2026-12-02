@@ -111,11 +111,11 @@ void NavigationObstacle3D::_notification(int p_what) {
 #endif // DEBUG_ENABLED
 		} break;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		case NOTIFICATION_TRANSFORM_CHANGED: {
 			update_gizmos();
 		} break;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		case NOTIFICATION_EXIT_TREE: {
 			set_physics_process_internal(false);
@@ -228,9 +228,9 @@ NavigationObstacle3D::NavigationObstacle3D() {
 	_update_static_obstacle_debug();
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	set_notify_transform(true);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 NavigationObstacle3D::~NavigationObstacle3D() {

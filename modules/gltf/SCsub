@@ -15,3 +15,13 @@ SConscript("extensions/SCsub")
 
 if env.editor_build:
     env_gltf.add_source_files(env.modules_sources, "editor/*.cpp")
+elif env.authoring_build:
+    env_gltf.add_source_files(
+        env.modules_sources,
+        [
+            "editor/editor_scene_importer_gltf.cpp",
+            "editor/editor_scene_importer_blend.cpp",
+            "editor/editor_import_blend_runner.cpp",
+            "editor/editor_scene_exporter_gltf_settings.cpp",
+        ],
+    )

@@ -99,8 +99,9 @@ Error RenderingContextDriverD3D12::_init_device_factory() {
 	ERR_FAIL_NULL_V(lib_dxgi, ERR_CANT_CREATE);
 
 #ifdef DCOMP_ENABLED
+	// DirectComposition is only needed for windowed swapchain presentation; allow
+	// surfaceless/offscreen initialization to succeed even if Dcomp.dll is unavailable.
 	lib_dcomp = LoadLibraryW(L"Dcomp.dll");
-	ERR_FAIL_NULL_V(lib_dcomp, ERR_CANT_CREATE);
 #endif
 
 	// Note: symbol is not available in MinGW import library.
@@ -239,6 +240,9 @@ uint32_t RenderingContextDriverD3D12::device_get_count() const {
 }
 
 bool RenderingContextDriverD3D12::device_supports_present(uint32_t p_device_index, SurfaceID p_surface) const {
+	if (p_surface == 0) {
+		return false;
+	}
 	// All devices should support presenting to any surface.
 	return true;
 }
@@ -389,4 +393,8 @@ IDXGIFactory2 *RenderingContextDriverD3D12::dxgi_factory_get() {
 
 bool RenderingContextDriverD3D12::get_tearing_supported() const {
 	return tearing_supported;
+}
+
+RenderingContextDriver *rendering_context_driver_d3d12_create() {
+	return memnew(RenderingContextDriverD3D12);
 }

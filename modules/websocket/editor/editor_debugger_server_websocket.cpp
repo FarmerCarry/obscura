@@ -33,8 +33,6 @@
 #include "../remote_debugger_peer_websocket.h"
 
 #include "core/os/os.h"
-#include "editor/editor_log.h"
-#include "editor/editor_node.h"
 #include "editor/settings/editor_settings.h"
 
 void EditorDebuggerServerWebSocket::poll() {
@@ -89,11 +87,11 @@ Error EditorDebuggerServerWebSocket::start(const String &p_uri) {
 			break;
 		}
 		if (attempt >= max_attempts) {
-			EditorNode::get_log()->add_message(vformat("Cannot listen on port %d, remote debugging unavailable.", bind_port), EditorLog::MSG_TYPE_ERROR);
+			ERR_PRINT(vformat("Cannot listen on port %d, remote debugging unavailable.", bind_port));
 			return err;
 		}
 		int last_port = bind_port++;
-		EditorNode::get_log()->add_message(vformat("Cannot listen on port %d, trying %d instead.", last_port, bind_port), EditorLog::MSG_TYPE_WARNING);
+		WARN_PRINT(vformat("Cannot listen on port %d, trying %d instead.", last_port, bind_port));
 	}
 
 	// Endpoint that the client should connect to

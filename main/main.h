@@ -60,7 +60,7 @@ class Main {
 
 public:
 	static bool is_cmdline_tool();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	enum CLIScope {
 		CLI_SCOPE_TOOL, // Editor and project manager.
 		CLI_SCOPE_PROJECT,

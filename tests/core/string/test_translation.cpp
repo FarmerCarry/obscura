@@ -38,7 +38,7 @@ TEST_FORCE_LINK(test_translation)
 #include "core/string/translation.h"
 #include "core/string/translation_server.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/import/resource_importer_csv_translation.h"
 #endif
 
@@ -194,7 +194,7 @@ TEST_CASE("[Translation] Plural rules parsing") {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 TEST_CASE("[OptimizedTranslation] Generate from Translation and read messages") {
 	Ref<Translation> translation = memnew(Translation);
 	translation->set_locale("fr");
@@ -265,6 +265,6 @@ TEST_CASE("[TranslationCSV] CSV import") {
 	TranslationServer::get_singleton()->remove_domain("godot.test");
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 } // namespace TestTranslation

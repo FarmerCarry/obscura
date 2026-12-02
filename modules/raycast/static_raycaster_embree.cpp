@@ -30,7 +30,7 @@
 
 #include "static_raycaster_embree.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #ifdef __SSE2__
 #include <pmmintrin.h>
@@ -137,4 +137,4 @@ StaticRaycasterEmbree::~StaticRaycasterEmbree() {
 	}
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

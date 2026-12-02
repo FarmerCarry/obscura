@@ -223,7 +223,7 @@ void ShapeCast2D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_DRAW: {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			ERR_FAIL_COND(!is_inside_tree());
 			if (!Engine::get_singleton()->is_editor_hint() && !PhysicsServer2D::get_singleton()->debug_is_enabled()) {
 				break;

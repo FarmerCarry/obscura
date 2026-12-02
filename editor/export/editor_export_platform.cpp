@@ -50,15 +50,13 @@
 #include "core/os/shared_object.h"
 #include "core/string/translation.h"
 #include "core/version.h"
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_plugin.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
-#include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/themes/editor_scale.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
@@ -120,107 +118,25 @@ Ref<Image> EditorExportPlatform::_load_icon_or_splash_image(const String &p_path
 
 bool EditorExportPlatform::fill_log_messages(RichTextLabel *p_log, Error p_err) {
 	bool has_messages = false;
-
 	int msg_count = get_message_count();
-
-	p_log->add_text(TTR("Project export for platform:") + " ");
-	p_log->add_image(get_logo(), 16 * EDSCALE, 16 * EDSCALE, Color(1.0, 1.0, 1.0), INLINE_ALIGNMENT_CENTER);
-	p_log->add_text(" ");
-	p_log->add_text(get_name());
-	p_log->add_text(" - ");
-	if (p_err == OK && get_worst_message_type() < EditorExportPlatform::EXPORT_MESSAGE_ERROR) {
-		if (get_worst_message_type() >= EditorExportPlatform::EXPORT_MESSAGE_WARNING) {
-			p_log->add_image(p_log->get_editor_theme_icon(SNAME("StatusWarning")), 16 * EDSCALE, 16 * EDSCALE, Color(1.0, 1.0, 1.0), INLINE_ALIGNMENT_CENTER);
-			p_log->add_text(" ");
-			p_log->add_text(TTR("Completed with warnings."));
-			has_messages = true;
-		} else {
-			p_log->add_image(p_log->get_editor_theme_icon(SNAME("StatusSuccess")), 16 * EDSCALE, 16 * EDSCALE, Color(1.0, 1.0, 1.0), INLINE_ALIGNMENT_CENTER);
-			p_log->add_text(" ");
-			p_log->add_text(TTR("Completed successfully."));
-			if (msg_count > 0) {
-				has_messages = true;
-			}
-		}
-	} else {
-		p_log->add_image(p_log->get_editor_theme_icon(SNAME("StatusError")), 16 * EDSCALE, 16 * EDSCALE, Color(1.0, 1.0, 1.0), INLINE_ALIGNMENT_CENTER);
-		p_log->add_text(" ");
-		p_log->add_text(TTR("Failed."));
+	if (p_err != OK || get_worst_message_type() >= EditorExportPlatform::EXPORT_MESSAGE_WARNING || msg_count > 0) {
 		has_messages = true;
 	}
-	p_log->add_newline();
-
-	if (msg_count > 0) {
-		p_log->push_table(2);
-		p_log->set_table_column_expand(0, false);
-		p_log->set_table_column_expand(1, true);
-		for (int m = 0; m < msg_count; m++) {
-			EditorExportPlatform::ExportMessage msg = get_message(m);
-			Color color = p_log->get_theme_color(SceneStringName(font_color), SNAME("Label"));
-			Ref<Texture> icon;
-
-			switch (msg.msg_type) {
-				case EditorExportPlatform::EXPORT_MESSAGE_INFO: {
-					color = p_log->get_theme_color(SceneStringName(font_color), EditorStringName(Editor)) * Color(1, 1, 1, 0.6);
-				} break;
-				case EditorExportPlatform::EXPORT_MESSAGE_WARNING: {
-					icon = p_log->get_editor_theme_icon(SNAME("Warning"));
-					color = p_log->get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
-				} break;
-				case EditorExportPlatform::EXPORT_MESSAGE_ERROR: {
-					icon = p_log->get_editor_theme_icon(SNAME("Error"));
-					color = p_log->get_theme_color(SNAME("error_color"), EditorStringName(Editor));
-				} break;
-				default:
-					break;
-			}
-
-			p_log->push_cell();
-			p_log->add_text("\t");
-			if (icon.is_valid()) {
-				p_log->add_image(icon);
-			}
-			p_log->pop();
-
-			p_log->push_cell();
-			p_log->push_color(color);
-			p_log->add_text(vformat("[%s]: %s", msg.category, msg.text));
-			p_log->pop();
-			p_log->pop();
-		}
-		p_log->pop();
-		p_log->add_newline();
-	} else if (p_err != OK) {
-		// We failed but don't show any user-facing messages. This is bad and should not
-		// be allowed, but just in case this happens, let's give the user something at least.
-		p_log->push_table(2);
-		p_log->set_table_column_expand(0, false);
-		p_log->set_table_column_expand(1, true);
-
-		{
-			Color color = p_log->get_theme_color(SNAME("error_color"), EditorStringName(Editor));
-			Ref<Texture> icon = p_log->get_editor_theme_icon(SNAME("Error"));
-
-			p_log->push_cell();
-			p_log->add_text("\t");
-			if (icon.is_valid()) {
-				p_log->add_image(icon);
-			}
-			p_log->pop();
-
-			p_log->push_cell();
-			p_log->push_color(color);
-			p_log->add_text(vformat("[%s]: %s", TTR("Unknown Error"), vformat(TTR("Export failed with error code %d."), p_err)));
-			p_log->pop();
-			p_log->pop();
-		}
-
-		p_log->pop();
-		p_log->add_newline();
+	if (!p_log) {
+		return has_messages;
 	}
 
+	p_log->add_text(TTR("Project export for platform:") + " " + get_name() + " - ");
+	if (p_err == OK && get_worst_message_type() < EditorExportPlatform::EXPORT_MESSAGE_ERROR) {
+		if (get_worst_message_type() >= EditorExportPlatform::EXPORT_MESSAGE_WARNING) {
+			p_log->add_text(TTR("Completed with warnings."));
+		} else {
+			p_log->add_text(TTR("Completed successfully."));
+		}
+	} else {
+		p_log->add_text(TTR("Failed."));
+	}
 	p_log->add_newline();
-
 	return has_messages;
 }
 
@@ -589,9 +505,7 @@ Error EditorExportPlatform::_save_zip_patch_file(const Ref<EditorExportPreset> &
 }
 
 Ref<Texture2D> EditorExportPlatform::get_option_icon(int p_index) const {
-	Ref<Theme> theme = EditorNode::get_singleton()->get_editor_theme();
-	ERR_FAIL_COND_V(theme.is_null(), Ref<Texture2D>());
-	return theme->get_icon(SNAME("Play"), EditorStringName(EditorIcons));
+	return Ref<Texture2D>();
 }
 
 String EditorExportPlatform::get_official_debugsymbols_file_name(const String &p_template_file_name) const {
@@ -2258,7 +2172,7 @@ bool EditorExportPlatform::_encrypt_and_store_directory(Ref<FileAccess> p_fd, Pa
 }
 
 Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files, SaveFileFunction p_save_func, RemoveFileFunction p_remove_func, bool p_embed, int64_t *r_embedded_start, int64_t *r_embedded_size) {
-	EditorProgress ep("savepack", TTR("Packing"), 102, true);
+	AuthoringProgress ep("savepack", TTR("Packing"), 102, true);
 
 	if (p_save_func == nullptr) {
 		p_save_func = _save_pack_file;
@@ -2384,7 +2298,7 @@ Error EditorExportPlatform::save_pack_patch(const Ref<EditorExportPreset> &p_pre
 }
 
 Error EditorExportPlatform::save_zip(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files, SaveFileFunction p_save_func) {
-	EditorProgress ep("savezip", TTR("Packing"), 102, true);
+	AuthoringProgress ep("savezip", TTR("Packing"), 102, true);
 
 	if (p_save_func == nullptr) {
 		p_save_func = _save_zip_file;
@@ -2484,22 +2398,6 @@ Vector<String> EditorExportPlatform::gen_export_flags(BitField<EditorExportPlatf
 		ret.push_back("--remote-debug");
 
 		ret.push_back(get_debug_protocol() + host + ":" + String::num_int64(remote_port));
-
-		List<String> breakpoints;
-		ScriptEditor::get_singleton()->get_breakpoints(&breakpoints);
-
-		if (breakpoints.size()) {
-			ret.push_back("--breakpoints");
-			String bpoints;
-			for (List<String>::Element *E = breakpoints.front(); E; E = E->next()) {
-				bpoints += E->get().replace(" ", "%20");
-				if (E->next()) {
-					bpoints += ",";
-				}
-			}
-
-			ret.push_back(bpoints);
-		}
 	}
 
 	if (p_flags.has_flag(DEBUG_FLAG_VIEW_COLLISIONS)) {

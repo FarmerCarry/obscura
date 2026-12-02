@@ -34,6 +34,10 @@
 
 class InputEvent;
 class NativeMenu;
+#ifdef RD_ENABLED
+class RenderingContextDriver;
+class RenderingDevice;
+#endif
 
 class DisplayServerHeadless : public DisplayServer {
 	GDSOFTCLASS(DisplayServerHeadless, DisplayServer);
@@ -43,6 +47,17 @@ private:
 
 	static Vector<String> get_rendering_drivers_func() {
 		Vector<String> drivers;
+#ifdef RD_ENABLED
+#ifdef VULKAN_ENABLED
+		drivers.push_back("vulkan");
+#endif
+#ifdef D3D12_ENABLED
+		drivers.push_back("d3d12");
+#endif
+#ifdef METAL_ENABLED
+		drivers.push_back("metal");
+#endif
+#endif // RD_ENABLED
 		drivers.push_back("dummy");
 		return drivers;
 	}
@@ -52,6 +67,10 @@ private:
 	static void _dispatch_input_events(const Ref<InputEvent> &p_event);
 	void _dispatch_input_event(const Ref<InputEvent> &p_event);
 
+#ifdef RD_ENABLED
+	RenderingContextDriver *rendering_context = nullptr;
+	RenderingDevice *rendering_device = nullptr;
+#endif
 	NativeMenu *native_menu = nullptr;
 	Callable input_event_callback;
 
@@ -191,6 +210,9 @@ public:
 	void status_indicator_set_callback(DisplayServerEnums::IndicatorID p_id, const Callable &p_callback) override {}
 	void delete_status_indicator(DisplayServerEnums::IndicatorID p_id) override {}
 
+#ifdef RD_ENABLED
+	DisplayServerHeadless(RenderingContextDriver *p_rendering_context, RenderingDevice *p_rendering_device);
+#endif
 	DisplayServerHeadless();
 	~DisplayServerHeadless();
 };

@@ -32,7 +32,7 @@
 
 #include "test_gltf.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 namespace TestGltf {
 
@@ -65,4 +65,4 @@ TEST_CASE("[SceneTree][Node] GLTF emissiveTexture without emissiveFactor uses wh
 
 } // namespace TestGltf
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

@@ -38,11 +38,8 @@
 #include "core/io/resource_importer.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
-#include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
-#include "editor/gui/editor_file_dialog.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/themes/editor_scale.h"
 #include "main/main.h"
 #include "scene/gui/line_edit.h"
 #include "servers/display/display_server.h"
@@ -461,15 +458,8 @@ void EditorFileSystemImportFormatSupportQueryBlend::_validate_path(String p_path
 		}
 	}
 
-	path_status->set_text(error);
-
-	if (success) {
-		path_status->add_theme_color_override(SceneStringName(font_color), path_status->get_theme_color(SNAME("success_color"), EditorStringName(Editor)));
-		configure_blender_dialog->get_ok_button()->set_disabled(false);
-	} else {
-		path_status->add_theme_color_override(SceneStringName(font_color), path_status->get_theme_color(SNAME("error_color"), EditorStringName(Editor)));
-		configure_blender_dialog->get_ok_button()->set_disabled(true);
-	}
+	(void)error;
+	(void)success;
 }
 
 bool EditorFileSystemImportFormatSupportQueryBlend::_autodetect_path() {
@@ -533,118 +523,18 @@ void EditorFileSystemImportFormatSupportQueryBlend::_path_confirmed() {
 }
 
 void EditorFileSystemImportFormatSupportQueryBlend::_select_install(String p_path) {
-	blender_path->set_text(p_path);
-	_validate_path(p_path);
 }
 void EditorFileSystemImportFormatSupportQueryBlend::_browse_install() {
-	if (blender_path->get_text() != String()) {
-		browse_dialog->set_current_file(blender_path->get_text());
-	}
-
-	browse_dialog->popup_centered_ratio();
 }
 
 void EditorFileSystemImportFormatSupportQueryBlend::_update_icons() {
-	blender_path_browse->set_button_icon(blender_path_browse->get_editor_theme_icon(SNAME("FolderBrowse")));
 }
 
 bool EditorFileSystemImportFormatSupportQueryBlend::query() {
-	ERR_FAIL_COND_V_MSG(DisplayServer::get_singleton()->get_name() == "headless", true, "Blender path is invalid or not set, check your Editor Settings. Cannot configure blender path in headless mode.");
-
-	if (!configure_blender_dialog) {
-		configure_blender_dialog = memnew(ConfirmationDialog);
-		configure_blender_dialog->set_title(TTR("Configure Blender Importer"));
-		configure_blender_dialog->set_flag(Window::FLAG_BORDERLESS, true); // Avoid closing accidentally.
-		configure_blender_dialog->set_close_on_escape(false);
-
-		String select_exec_label = TTR("Blender 3.0+ is required to import '.blend' files.\nPlease provide a valid path to a Blender executable.");
-#ifdef MACOS_ENABLED
-		select_exec_label += "\n" + TTR("On macOS, this should be the `Contents/MacOS/blender` file within the Blender `.app` folder.");
-#endif
-		VBoxContainer *vb = memnew(VBoxContainer);
-		vb->add_child(memnew(Label(select_exec_label)));
-
-		HBoxContainer *hb = memnew(HBoxContainer);
-
-		blender_path = memnew(LineEdit);
-		blender_path->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		blender_path->set_accessibility_name(TTRC("Path"));
-		hb->add_child(blender_path);
-
-		blender_path_browse = memnew(Button);
-		blender_path_browse->set_text(TTR("Browse"));
-		blender_path_browse->connect(SceneStringName(pressed), callable_mp(this, &EditorFileSystemImportFormatSupportQueryBlend::_browse_install));
-		hb->add_child(blender_path_browse);
-
-		hb->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-		hb->set_custom_minimum_size(Size2(400 * EDSCALE, 0));
-
-		vb->add_child(hb);
-
-		path_status = memnew(Label);
-		path_status->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-		vb->add_child(path_status);
-
-		configure_blender_dialog->add_child(vb);
-
-		blender_path->connect(SceneStringName(text_changed), callable_mp(this, &EditorFileSystemImportFormatSupportQueryBlend::_validate_path));
-
-		EditorNode::get_singleton()->get_gui_base()->add_child(configure_blender_dialog);
-
-		configure_blender_dialog->set_ok_button_text(TTR("Confirm Path"));
-		configure_blender_dialog->set_cancel_button_text(TTR("Disable '.blend' Import"));
-		configure_blender_dialog->get_cancel_button()->set_tooltip_text(TTR("Disables Blender '.blend' files import for this project. Can be re-enabled in Project Settings."));
-		configure_blender_dialog->connect(SceneStringName(confirmed), callable_mp(this, &EditorFileSystemImportFormatSupportQueryBlend::_path_confirmed));
-
-		browse_dialog = memnew(EditorFileDialog);
-		browse_dialog->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
-		browse_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
-		browse_dialog->connect("file_selected", callable_mp(this, &EditorFileSystemImportFormatSupportQueryBlend::_select_install));
-
-		EditorNode::get_singleton()->get_gui_base()->add_child(browse_dialog);
-
-		// Update icons.
-		// This is a hack because we can't rely on notifications here as we don't receive them.
-		// Usually, we only have to wait for `NOTIFICATION_THEME_CHANGED` to update the icons.
-		callable_mp(this, &EditorFileSystemImportFormatSupportQueryBlend::_update_icons).call_deferred();
-	}
-
-	String path = EDITOR_GET("filesystem/import/blender/blender_path");
-
-	if (path.is_empty() && _autodetect_path()) {
-		path = auto_detected_path;
-	}
-
-	blender_path->set_text(path);
-
-	_validate_path(path);
-
-	configure_blender_dialog->popup_centered();
-	confirmed = false;
-
-	while (true) {
-		DisplayServer::get_singleton()->process_events();
-		Main::iteration();
-		if (!configure_blender_dialog->is_visible() || confirmed) {
-			break;
-		}
-	}
-
-	if (confirmed) {
-		// Can only confirm a valid path.
-		EditorSettings::get_singleton()->set("filesystem/import/blender/blender_path", blender_path->get_text());
+	if (_autodetect_path() && !auto_detected_path.is_empty()) {
+		EditorSettings::get_singleton()->set("filesystem/import/blender/blender_path", auto_detected_path);
 		EditorSettings::get_singleton()->save();
-	} else {
-		// Disable Blender import
-		ProjectSettings::get_singleton()->set("filesystem/import/blender/enabled", false);
-		ProjectSettings::get_singleton()->save();
-
-		if (EditorNode::immediate_confirmation_dialog(TTR("Disabling '.blend' file import requires restarting the editor."), TTR("Save & Restart"), TTR("Restart"))) {
-			EditorNode::get_singleton()->save_all_scenes();
-		}
-		EditorNode::get_singleton()->restart_editor();
-		return true;
+		return false;
 	}
-
-	return false;
+	ERR_FAIL_V_MSG(true, "Blender path is invalid or not set, check your Editor Settings. Cannot configure blender path interactively in zero-GUI authoring mode.");
 }

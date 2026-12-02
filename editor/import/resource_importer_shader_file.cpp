@@ -33,8 +33,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
-#include "editor/editor_node.h"
-#include "editor/shader/shader_file_editor_plugin.h"
+#include "authoring/core/authoring_host.h"
 #include "servers/rendering/rendering_device_binds.h"
 
 String ResourceImporterShaderFile::get_importer_name() const {
@@ -105,9 +104,7 @@ Error ResourceImporterShaderFile::import(ResourceUID::ID p_source_id, const Stri
 	err = shader_file->parse_versions_from_text(file_txt, "", _include_function, &base_path);
 
 	if (err != OK) {
-		if (!ShaderFileEditor::singleton->is_visible_in_tree()) {
-			callable_mp_static(&EditorNode::add_io_error).call_deferred(vformat(TTR("Error importing GLSL shader file: '%s'. Open the file in the filesystem dock in order to see the reason."), p_source_file));
-		}
+		AuthoringHost::add_io_error(vformat(TTR("Error importing GLSL shader file: '%s'."), p_source_file));
 	}
 
 	ResourceSaver::save(shader_file, p_save_path + ".res");

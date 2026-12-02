@@ -189,7 +189,7 @@ public:
 		Token() {}
 	};
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	struct CommentData {
 		String comment;
 		// true: Comment starts at beginning of line or after indentation.
@@ -202,15 +202,15 @@ public:
 		}
 	};
 	virtual const HashMap<int, CommentData> &get_comments() const = 0;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	static String get_token_name(Token::Type p_token_type);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// This is a temporary solution, as Tokens are not able to store their position, only lines and columns.
 	virtual int get_current_position() const { return 0; }
 	virtual String get_source_code() const { return ""; }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual int get_cursor_line() const = 0;
 	virtual int get_cursor_column() const = 0;
@@ -260,9 +260,9 @@ class GDScriptTokenizerText : public GDScriptTokenizer {
 	Vector<String> keyword_list;
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashMap<int, CommentData> comments;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	_FORCE_INLINE_ bool _is_at_end() { return position >= length; }
 	_FORCE_INLINE_ char32_t _peek(int p_offset = 0) { return position + p_offset >= 0 && position + p_offset < length ? _current[p_offset] : '\0'; }
@@ -300,10 +300,10 @@ public:
 
 	const Vector<int> &get_continuation_lines() const { return continuation_lines; }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual int get_current_position() const override { return position; }
 	virtual String get_source_code() const override { return source; }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual int get_cursor_line() const override;
 	virtual int get_cursor_column() const override;
@@ -314,11 +314,11 @@ public:
 	virtual void pop_expression_indented_block() override; // For lambdas, or blocks inside expressions.
 	virtual bool is_text() override { return true; }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual const HashMap<int, CommentData> &get_comments() const override {
 		return comments;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual Token scan() override;
 

@@ -1,0 +1,99 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+import os
+
+from editor import editor_builders
+
+Import("env")
+
+env.authoring_sources = []
+
+if env.authoring_build:
+    # Generate doc data paths (used by DocTools / CLI doc dump).
+    env.CommandNoCache(
+        "#editor/doc/doc_data_class_path.gen.h",
+        env.Value(env.doc_class_path),
+        env.Run(editor_builders.doc_data_class_path_builder),
+    )
+
+    # Generate platform exporters registration (CF-04).
+    gen_exporters = env.CommandNoCache(
+        "#editor/export/register_exporters.gen.cpp",
+        env.Value(env.platform_exporters),
+        env.Run(editor_builders.register_exporters_builder),
+    )
+
+    # Compile decoupled platform exporters (skip GUI-only Android Gradle runner).
+    for e in env.platform_exporters:
+        plat_export_files = [
+            f for f in Glob(f"#platform/{e}/export/*.cpp")
+            if os.path.basename(str(f)) != "android_editor_gradle_runner.cpp"
+        ]
+        env.add_source_files(env.authoring_sources, plat_export_files)
+
+    # Core + module API documentation compressed blob (for headless DocRegistry).
+    docs = []
+    docs += Glob("#doc/classes/*.xml")
+
+    module_dirs = []
+    for d in env.doc_class_path.values():
+        if d not in module_dirs:
+            module_dirs.append(d)
+
+    for d in module_dirs:
+        if not os.path.isabs(d):
+            docs += Glob("#" + d + "/*.xml")
+        else:
+            docs += Glob(d + "/*.xml")
+
+    docs = sorted(docs)
+    env.CommandNoCache(
+        "#editor/doc/doc_data_compressed.gen.h",
+        docs,
+        env.Run(editor_builders.make_doc_header),
+    )
+
+    # Native authoring core & registration.
+    env.add_source_files(env.authoring_sources, "*.cpp")
+    env.add_source_files(env.authoring_sources, "core/*.cpp")
+    env.add_source_files(env.authoring_sources, gen_exporters)
+
+    # Kept headless subsystems from editor/ (zero human-GUI files).
+    kept_editor_globs = [
+        "#editor/debugger/*.cpp",
+        "#editor/doc/*.cpp",
+        "#editor/export/*.cpp",
+        "#editor/export/shader_baker/*.cpp",
+        "#editor/file_system/*.cpp",
+        "#editor/import/*.cpp",
+        "#editor/import/3d/*.cpp",
+        "#editor/plugins/*.cpp",
+        "#editor/project_upgrade/*.cpp",
+        "#editor/settings/*.cpp",
+        "#editor/translations/*.cpp",
+    ]
+    for pattern in kept_editor_globs:
+        files = [f for f in Glob(pattern) if not str(f).endswith(".gen.cpp")]
+        if files:
+            env.add_source_files(env.authoring_sources, files)
+
+    # Headless shader baker platforms.
+    if env["vulkan"]:
+        env.add_source_files(
+            env.authoring_sources,
+            ["#editor/shader/shader_baker/shader_baker_export_plugin_platform_vulkan.cpp"],
+        )
+    if env["d3d12"]:
+        env.add_source_files(
+            env.authoring_sources,
+            ["#editor/shader/shader_baker/shader_baker_export_plugin_platform_d3d12.cpp"],
+        )
+    if env["metal"]:
+        env.add_source_files(
+            env.authoring_sources,
+            ["#editor/shader/shader_baker/shader_baker_export_plugin_platform_metal.cpp"],
+        )
+
+    lib = env.add_library("authoring", env.authoring_sources)
+    env.Prepend(LIBS=[lib])

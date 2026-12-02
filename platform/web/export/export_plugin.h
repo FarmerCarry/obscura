@@ -32,9 +32,10 @@
 
 #include "editor_http_server.h"
 
-#include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
+#include "core/io/image.h"
 #include "editor/export/editor_export_platform.h"
+#include "servers/rendering/rendering_server_enums.h"
 #include "main/splash.gen.h"
 
 class ImageTexture;
@@ -81,7 +82,7 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 			icon = _load_icon_or_splash_image(icon_path, &err);
 		}
 		if (icon_path.is_empty() || err != OK || icon.is_null() || icon->is_empty()) {
-			return EditorNode::get_singleton()->get_editor_theme()->get_icon(SNAME("DefaultProjectIcon"), EditorStringName(EditorIcons))->get_image();
+			return Ref<Image>();
 		}
 		return icon;
 	}

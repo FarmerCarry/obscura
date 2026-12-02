@@ -89,7 +89,7 @@ protected:
 	void _update_process_callback();
 	void _update_scroll();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void _project_settings_changed();
 #endif
 

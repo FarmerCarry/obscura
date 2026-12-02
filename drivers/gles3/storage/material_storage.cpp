@@ -832,7 +832,7 @@ MaterialData::~MaterialData() {
 void MaterialData::update_textures(const HashMap<StringName, Variant> &p_parameters, const HashMap<StringName, HashMap<int, RID>> &p_default_textures, const Vector<ShaderCompiler::GeneratedCode::Texture> &p_texture_uniforms, RID *p_textures, bool p_is_3d_shader_type) {
 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Texture *roughness_detect_texture = nullptr;
 	RSE::TextureDetectRoughnessChannel roughness_channel = RSE::TEXTURE_DETECT_ROUGHNESS_R;
 	Texture *normal_detect_texture = nullptr;
@@ -926,7 +926,7 @@ void MaterialData::update_textures(const HashMap<StringName, Variant> &p_paramet
 		if (textures.is_empty()) {
 			//check default usage
 			RID gl_texture = get_default_texture_id(p_texture_uniforms[i].type, p_texture_uniforms[i].hint);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (roughness_detect_texture && normal_detect_texture && !normal_detect_texture->path.is_empty()) {
 				roughness_detect_texture->detect_roughness_callback(roughness_detect_texture->detect_roughness_callback_ud, normal_detect_texture->path, roughness_channel);
 			}
@@ -947,7 +947,7 @@ void MaterialData::update_textures(const HashMap<StringName, Variant> &p_paramet
 
 				if (tex) {
 					gl_texture = textures[j];
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					if (tex->detect_3d_callback && p_is_3d_shader_type) {
 						tex->detect_3d_callback(tex->detect_3d_callback_ud);
 					}
@@ -964,7 +964,7 @@ void MaterialData::update_textures(const HashMap<StringName, Variant> &p_paramet
 					}
 #endif
 				}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				if (roughness_detect_texture && normal_detect_texture && !normal_detect_texture->path.is_empty()) {
 					roughness_detect_texture->detect_roughness_callback(roughness_detect_texture->detect_roughness_callback_ud, normal_detect_texture->path, roughness_channel);
 				}

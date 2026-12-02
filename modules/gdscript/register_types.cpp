@@ -37,17 +37,15 @@
 #include "gdscript_tokenizer_buffer.h"
 #include "gdscript_utility_functions.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/gdscript_editor_language.h"
-#include "editor/gdscript_highlighter.h"
 #include "editor/gdscript_translation_parser_plugin.h"
-#include "editor/script/script_editor_plugin.h"
 
 #ifndef GDSCRIPT_NO_LSP
 #include "language_server/gdscript_language_protocol.h"
 #include "language_server/gdscript_language_server.h"
 #endif
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #ifdef TESTS_ENABLED
 #include "tests/test_gdscript.h"
@@ -58,15 +56,15 @@
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 
-#ifdef TOOLS_ENABLED
-#include "editor/editor_node.h"
+#ifdef AUTHORING_ENABLED
+#include "authoring/core/authoring_host.h"
 #include "editor/export/editor_export.h"
 #include "editor/translations/editor_translation_parser.h"
 
 #ifndef GDSCRIPT_NO_LSP
 #include "core/config/engine.h"
 #endif
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #ifdef TESTS_ENABLED
 #include "tests/test_macros.h"
@@ -77,7 +75,7 @@ Ref<ResourceFormatLoaderGDScript> resource_loader_gd;
 Ref<ResourceFormatSaverGDScript> resource_saver_gd;
 GDScriptCache *gdscript_cache = nullptr;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 Ref<GDScriptEditorTranslationParserPlugin> gdscript_translation_parser_plugin;
 
@@ -122,18 +120,14 @@ public:
 };
 
 static void _editor_init() {
-	Ref<GDScriptExportPlugin> gd_export;
-	gd_export.instantiate();
-	EditorExport::get_singleton()->add_export_plugin(gd_export);
-
-#ifdef TOOLS_ENABLED
-	Ref<GDScriptSyntaxHighlighter> gdscript_syntax_highlighter;
-	gdscript_syntax_highlighter.instantiate();
-	ScriptEditor::get_singleton()->register_syntax_highlighter(gdscript_syntax_highlighter);
-#endif
+	if (EditorExport::get_singleton()) {
+		Ref<GDScriptExportPlugin> gd_export;
+		gd_export.instantiate();
+		EditorExport::get_singleton()->add_export_plugin(gd_export);
+	}
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 void initialize_gdscript_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SERVERS) {
@@ -154,16 +148,14 @@ void initialize_gdscript_module(ModuleInitializationLevel p_level) {
 		GDScriptUtilityFunctions::register_functions();
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SERVERS) {
-		EditorNode::add_init_callback(_editor_init);
+		AuthoringHost::add_init_callback(_editor_init);
 
 		gdscript_translation_parser_plugin.instantiate();
 		EditorTranslationParser::get_singleton()->add_parser(gdscript_translation_parser_plugin, EditorTranslationParser::STANDARD);
 	} else if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		memnew(GDScriptEditorLanguage);
-
-		GDREGISTER_CLASS(GDScriptSyntaxHighlighter);
 #ifndef GDSCRIPT_NO_LSP
 		register_lsp_types();
 		memnew(GDScriptLanguageProtocol);
@@ -174,7 +166,7 @@ void initialize_gdscript_module(ModuleInitializationLevel p_level) {
 		Engine::get_singleton()->add_singleton(singleton);
 #endif // !GDSCRIPT_NO_LSP
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 void uninitialize_gdscript_module(ModuleInitializationLevel p_level) {
@@ -194,7 +186,7 @@ void uninitialize_gdscript_module(ModuleInitializationLevel p_level) {
 		GDScriptUtilityFunctions::unregister_functions();
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		EditorTranslationParser::get_singleton()->remove_parser(gdscript_translation_parser_plugin, EditorTranslationParser::STANDARD);
 		gdscript_translation_parser_plugin.unref();
@@ -203,7 +195,7 @@ void uninitialize_gdscript_module(ModuleInitializationLevel p_level) {
 #endif // GDSCRIPT_NO_LSP
 		memdelete(GDScriptEditorLanguage::get_singleton());
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 #ifdef TESTS_ENABLED

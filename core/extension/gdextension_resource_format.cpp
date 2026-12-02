@@ -82,7 +82,7 @@ Error GDExtensionResourceLoader::load_gdextension_resource(const String &p_path,
 	return OK;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void GDExtensionResourceLoader::get_classes_used(const String &p_path, HashSet<StringName> *r_classes) {
 	Ref<GDExtension> gdext = ResourceLoader::load(p_path);
 	if (gdext.is_null()) {
@@ -95,4 +95,4 @@ void GDExtensionResourceLoader::get_classes_used(const String &p_path, HashSet<S
 		}
 	}
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

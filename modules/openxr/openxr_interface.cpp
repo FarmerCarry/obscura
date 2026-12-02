@@ -272,7 +272,7 @@ void OpenXRInterface::_load_action_map() {
 
 	Ref<OpenXRActionMap> action_map;
 	if (Engine::get_singleton()->is_editor_hint()) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		action_map.instantiate();
 		action_map->create_editor_action_sets();
 #endif
@@ -288,7 +288,7 @@ void OpenXRInterface::_load_action_map() {
 		if (action_map.is_null()) {
 			action_map.instantiate();
 			action_map->create_default_action_sets();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			// Save our action sets so our user can
 			action_map->set_path(default_tres_name, true);
 			ResourceSaver::save(action_map, default_tres_name);

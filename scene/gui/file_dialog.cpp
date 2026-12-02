@@ -104,7 +104,7 @@ Vector2i FileDialog::_get_list_mode_icon_size() const {
 }
 
 void FileDialog::_popup_base(const Rect2i &p_screen_rect) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		ConfirmationDialog::_popup_base(p_screen_rect);
 		return;
@@ -128,7 +128,7 @@ void FileDialog::set_visible(bool p_visible) {
 		_update_option_controls();
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		ConfirmationDialog::set_visible(p_visible);
 		return;
@@ -253,7 +253,7 @@ void FileDialog::_validate_property(PropertyInfo &p_property) const {
 void FileDialog::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (is_part_of_edited_scene()) {
 				return;
 			}
@@ -2322,7 +2322,7 @@ void FileDialog::set_get_thumbnail_callback(const Callable &p_callback) {
 void FileDialog::set_use_native_dialog(bool p_native) {
 	use_native_dialog = p_native;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (is_part_of_edited_scene()) {
 		return;
 	}

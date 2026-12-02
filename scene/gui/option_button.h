@@ -157,7 +157,7 @@ public:
 
 	void set_disable_shortcuts(bool p_disabled);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	PackedStringArray get_configuration_warnings() const override;
 #endif
 

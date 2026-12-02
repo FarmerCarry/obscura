@@ -43,15 +43,13 @@
 #include "core/os/shared_object.h"
 #include "core/string/translation_server.h"
 #include "core/version.h"
-#include "editor/editor_node.h"
-#include "editor/export/android_sdk_manager.h"
+#include "authoring/core/android_export_helpers.h"
+#include "authoring/core/authoring_host.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_plugin.h"
-#include "editor/export/export_template_manager.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/themes/editor_scale.h"
 #include "scene/resources/image_texture.h"
 
 #include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
@@ -63,12 +61,10 @@
 
 #ifdef ANDROID_ENABLED
 #include "../os_android.h"
-#include "android_editor_gradle_runner.h"
 #endif
 
 #ifndef ANDROID_ENABLED
 #include "core/object/callable_mp.h"
-#include "editor/editor_log.h"
 #include "editor/editor_string_names.h"
 #endif
 
@@ -341,10 +337,10 @@ void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 #endif // DISABLE_DEPRECATED
 
 		// Check for devices updates
-		String adb = AndroidSDKManager::get_adb_path();
+		String adb = AndroidExportSDKHelper::get_adb_path();
 		// adb.exe was locking the editor_doc_cache file on startup. Adding a check for is_editor_ready provides just enough time
 		// to regenerate the doc cache.
-		if (ea->has_runnable_preset.is_set() && FileAccess::exists(adb) && EditorNode::get_singleton()->is_editor_ready()) {
+		if (ea->has_runnable_preset.is_set() && FileAccess::exists(adb)) {
 			String devices;
 			List<String> args;
 			args.push_back("devices");
@@ -466,7 +462,7 @@ void EditorExportPlatformAndroid::_check_for_changes_poll_thread(void *ud) {
 	}
 
 	if (ea->has_runnable_preset.is_set() && EDITOR_GET("export/android/shutdown_adb_on_exit")) {
-		String adb = AndroidSDKManager::get_adb_path();
+		String adb = AndroidExportSDKHelper::get_adb_path();
 		if (!FileAccess::exists(adb)) {
 			return; //adb not configured
 		}
@@ -553,7 +549,7 @@ String EditorExportPlatformAndroid::get_valid_basename(const Ref<EditorExportPre
 }
 
 String EditorExportPlatformAndroid::get_assets_directory(const Ref<EditorExportPreset> &p_preset, int p_export_format) const {
-	String gradle_build_directory = ExportTemplateManager::get_android_build_directory(p_preset);
+	String gradle_build_directory = AndroidExportTemplateHelper::get_android_build_directory(p_preset);
 	return gradle_build_directory.path_join(p_export_format == EXPORT_FORMAT_AAB ? AAB_ASSETS_DIRECTORY : DEFAULT_ASSETS_DIRECTORY);
 }
 
@@ -913,7 +909,7 @@ void EditorExportPlatformAndroid::_notification(int p_what) {
 
 		case EditorSettings::NOTIFICATION_EDITOR_SETTINGS_CHANGED: {
 			if (EditorSettings::get_singleton()->check_changed_settings_in_group("export/android")) {
-				AndroidSDKManager::create_editor_debug_keystore_if_needed();
+				AndroidExportSDKHelper::create_editor_debug_keystore_if_needed();
 			}
 		} break;
 	}
@@ -1028,7 +1024,7 @@ bool EditorExportPlatformAndroid::_is_transparency_allowed(const Ref<EditorExpor
 }
 
 void EditorExportPlatformAndroid::_fix_themes_xml(const Ref<EditorExportPreset> &p_preset, const String &p_export_src_dir) {
-	const String src_themes_xml_path = ExportTemplateManager::get_android_build_directory(p_preset).path_join("dataLib/src/main/res/values/themes.xml");
+	const String src_themes_xml_path = AndroidExportTemplateHelper::get_android_build_directory(p_preset).path_join("dataLib/src/main/res/values/themes.xml");
 	const String dst_themes_xml_path = p_export_src_dir.path_join("res/values/themes.xml");
 
 	if (!FileAccess::exists(src_themes_xml_path)) {
@@ -2072,17 +2068,17 @@ String EditorExportPlatformAndroid::get_export_option_warning(const EditorExport
 					return vformat(TTR("\"Min SDK\" should be a valid integer, but got \"%s\" which is invalid."), min_sdk_str);
 				} else {
 					int min_sdk_int = min_sdk_str.to_int();
-					if (min_sdk_int < AndroidSDKManager::DEFAULT_MIN_SDK_VERSION) {
-						return vformat(TTR("\"Min SDK\" cannot be lower than %d, which is the version needed by the Godot library."), AndroidSDKManager::DEFAULT_MIN_SDK_VERSION);
+					if (min_sdk_int < AndroidExportSDKHelper::DEFAULT_MIN_SDK_VERSION) {
+						return vformat(TTR("\"Min SDK\" cannot be lower than %d, which is the version needed by the Godot library."), AndroidExportSDKHelper::DEFAULT_MIN_SDK_VERSION);
 					}
 				}
 			}
 		} else if (p_name == "gradle_build/target_sdk") {
 			String target_sdk_str = p_preset->get("gradle_build/target_sdk");
-			int target_sdk_int = AndroidSDKManager::DEFAULT_TARGET_SDK_VERSION;
+			int target_sdk_int = AndroidExportSDKHelper::DEFAULT_TARGET_SDK_VERSION;
 
 			String min_sdk_str = p_preset->get("gradle_build/min_sdk");
-			int min_sdk_int = _uses_vulkan(Ref<EditorExportPreset>(p_preset)) ? AndroidSDKManager::VULKAN_MIN_SDK_VERSION : AndroidSDKManager::DEFAULT_MIN_SDK_VERSION;
+			int min_sdk_int = _uses_vulkan(Ref<EditorExportPreset>(p_preset)) ? AndroidExportSDKHelper::VULKAN_MIN_SDK_VERSION : AndroidExportSDKHelper::DEFAULT_MIN_SDK_VERSION;
 			if (min_sdk_str.is_valid_int()) {
 				min_sdk_int = min_sdk_str.to_int();
 			}
@@ -2144,9 +2140,9 @@ void EditorExportPlatformAndroid::get_export_options(List<ExportOption> *r_optio
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "gradle_build/export_format", PROPERTY_HINT_ENUM, "Export APK,Export AAB,Export AAR"), EXPORT_FORMAT_APK, false, true));
 	// Using String instead of int to default to an empty string (no override) with placeholder for instructions (see GH-62465).
 	// This implies doing validation that the string is a proper int.
-	const String min_sdk_placeholder = _uses_vulkan(nullptr) ? vformat("%d (Vulkan default)", AndroidSDKManager::VULKAN_MIN_SDK_VERSION) : vformat("%d (default)", AndroidSDKManager::DEFAULT_MIN_SDK_VERSION);
+	const String min_sdk_placeholder = _uses_vulkan(nullptr) ? vformat("%d (Vulkan default)", AndroidExportSDKHelper::VULKAN_MIN_SDK_VERSION) : vformat("%d (default)", AndroidExportSDKHelper::DEFAULT_MIN_SDK_VERSION);
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "gradle_build/min_sdk", PROPERTY_HINT_PLACEHOLDER_TEXT, min_sdk_placeholder), "", false, true));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "gradle_build/target_sdk", PROPERTY_HINT_PLACEHOLDER_TEXT, vformat("%d (default)", AndroidSDKManager::DEFAULT_TARGET_SDK_VERSION)), "", false, true));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "gradle_build/target_sdk", PROPERTY_HINT_PLACEHOLDER_TEXT, vformat("%d (default)", AndroidExportSDKHelper::DEFAULT_TARGET_SDK_VERSION)), "", false, true));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::DICTIONARY, "gradle_build/custom_theme_attributes", PROPERTY_HINT_DICTIONARY_TYPE, "String;String"), Dictionary()));
 
@@ -2313,12 +2309,7 @@ int EditorExportPlatformAndroid::get_options_count() const {
 }
 
 Ref<Texture2D> EditorExportPlatformAndroid::get_option_icon(int p_index) const {
-	if (p_index == 0) {
-		Ref<Theme> theme = EditorNode::get_singleton()->get_editor_theme();
-		ERR_FAIL_COND_V(theme.is_null(), Ref<ImageTexture>());
-		return theme->get_icon(use_scrcpy ? SNAME("GuiChecked") : SNAME("GuiUnchecked"), EditorStringName(EditorIcons));
-	}
-	return EditorExportPlatform::get_option_icon(p_index - 1);
+	return Ref<Texture2D>();
 }
 
 String EditorExportPlatformAndroid::get_options_tooltip() const {
@@ -2377,9 +2368,9 @@ Error EditorExportPlatformAndroid::run(const Ref<EditorExportPreset> &p_preset, 
 
 	MutexLock lock(device_lock);
 
-	EditorProgress ep("run", vformat(TTR("Running on %s"), devices[p_device - 1].name), 3);
+	AuthoringProgress ep("run", vformat(TTR("Running on %s"), devices[p_device - 1].name), 3);
 
-	String adb = AndroidSDKManager::get_adb_path();
+	String adb = AndroidExportSDKHelper::get_adb_path();
 
 	// Export_temp APK.
 	if (ep.step(TTR("Exporting APK..."), 0)) {
@@ -2468,7 +2459,7 @@ Error EditorExportPlatformAndroid::run(const Ref<EditorExportPreset> &p_preset, 
 	if (use_remote) {
 		if (use_reverse) {
 			static const char *const msg = "--- Debugging over USB ---";
-			EditorNode::get_singleton()->get_log()->add_message(msg, EditorLog::MSG_TYPE_EDITOR);
+			print_line(msg);
 			print_line(String(msg).to_upper());
 
 			args.clear();
@@ -2515,7 +2506,7 @@ Error EditorExportPlatformAndroid::run(const Ref<EditorExportPreset> &p_preset, 
 			static const char *const manual_override_msg = "--- Wi-Fi remote debug enabled in project settings; debugging over Wi-Fi ---";
 
 			const char *const msg = use_wifi_for_remote_debug ? manual_override_msg : api_version_msg;
-			EditorNode::get_singleton()->get_log()->add_message(msg, EditorLog::MSG_TYPE_EDITOR);
+			print_line(msg);
 			print_line(String(msg).to_upper());
 		}
 	}
@@ -2638,7 +2629,7 @@ static bool has_valid_keystore_credentials(String &r_error_str, const String &p_
 	args.push_back(p_password);
 	args.push_back("-alias");
 	args.push_back(p_username);
-	String keytool_path = AndroidSDKManager::get_keytool_path();
+	String keytool_path = AndroidExportSDKHelper::get_keytool_path();
 	Error error = OS::get_singleton()->execute(keytool_path, args, &output, nullptr, true);
 	String keytool_error = "keytool error:";
 	bool valid = output.substr(0, keytool_error.length()) != keytool_error;
@@ -2787,14 +2778,14 @@ bool EditorExportPlatformAndroid::has_valid_export_configuration(const Ref<Edito
 
 		// Check if the build template is already installed and is valid.
 		bool android_build_installed_and_valid = false;
-		if (ExportTemplateManager::is_android_template_installed(p_preset)) {
-			if (ExportTemplateManager::is_android_build_version_valid(p_preset)) {
+		if (AndroidExportTemplateHelper::is_android_template_installed(p_preset)) {
+			if (AndroidExportTemplateHelper::is_android_build_version_valid(p_preset)) {
 				android_build_installed_and_valid = true;
 			} else {
 				bool can_automatically_delete_build_dir = EDITOR_GET("export/android/build/automatically_delete_build_directory");
 				if (!can_automatically_delete_build_dir) {
 					// Show an error requesting the user to delete the current build directory manually.
-					err += vformat(TTR("Invalid build directory. Manually delete \"%s\" or enable automatic deletion in the Editor Settings (Export > Android > Build > Automatically Delete Build Directory)."), ExportTemplateManager::get_android_build_directory(p_preset)) + "\n";
+					err += vformat(TTR("Invalid build directory. Manually delete \"%s\" or enable automatic deletion in the Editor Settings (Export > Android > Build > Automatically Delete Build Directory)."), AndroidExportTemplateHelper::get_android_build_directory(p_preset)) + "\n";
 					valid = false;
 				}
 			}
@@ -2869,17 +2860,17 @@ bool EditorExportPlatformAndroid::has_valid_export_configuration(const Ref<Edito
 	}
 
 #ifndef ANDROID_ENABLED
-	if (!AndroidSDKManager::is_java_sdk_setup(&err)) {
+	if (!AndroidExportSDKHelper::is_java_sdk_setup(&err)) {
 		valid = false;
 	}
-	if (AndroidSDKManager::is_android_sdk_setup(&err)) {
+	if (AndroidExportSDKHelper::is_android_sdk_setup(&err)) {
 		// Validate that apksigner is available.
 		String target_sdk_version = p_preset->get("gradle_build/target_sdk");
 		if (!target_sdk_version.is_valid_int()) {
-			target_sdk_version = itos(AndroidSDKManager::DEFAULT_TARGET_SDK_VERSION);
+			target_sdk_version = itos(AndroidExportSDKHelper::DEFAULT_TARGET_SDK_VERSION);
 		}
 
-		String apksigner_path = AndroidSDKManager::get_apksigner_path(target_sdk_version.to_int());
+		String apksigner_path = AndroidExportSDKHelper::get_apksigner_path(target_sdk_version.to_int());
 		if (!FileAccess::exists(apksigner_path)) {
 			err += TTR("Unable to find Android SDK build-tools' apksigner command.") + " ";
 			err += TTR("Please check in the Android SDK directory specified in Editor Settings.");
@@ -2918,7 +2909,7 @@ bool EditorExportPlatformAndroid::has_valid_project_configuration(const Ref<Edit
 
 	if (!ResourceImporterTextureSettings::should_import_etc2_astc()) {
 		valid = false;
-		if (EditorNode::is_cmdline_mode()) {
+		if (true) {
 			err += TTR("ETC2/ASTC texture compression is required for Android export. In the Project Settings, search for 'ETC2' in the search field, or enable 'Advanced Settings', and go to Rendering > Textures > VRAM Compression to enable 'Import ETC2 ASTC'.") + "\n";
 		}
 	}
@@ -2933,13 +2924,13 @@ bool EditorExportPlatformAndroid::has_valid_project_configuration(const Ref<Edit
 	}
 
 	String target_sdk_str = p_preset->get("gradle_build/target_sdk");
-	int target_sdk_int = AndroidSDKManager::DEFAULT_TARGET_SDK_VERSION;
+	int target_sdk_int = AndroidExportSDKHelper::DEFAULT_TARGET_SDK_VERSION;
 	if (!target_sdk_str.is_empty()) { // Empty means no override, nothing to do.
 		if (target_sdk_str.is_valid_int()) {
 			target_sdk_int = target_sdk_str.to_int();
-			if (target_sdk_int > AndroidSDKManager::DEFAULT_TARGET_SDK_VERSION) {
+			if (target_sdk_int > AndroidExportSDKHelper::DEFAULT_TARGET_SDK_VERSION) {
 				// Warning only, so don't override `valid`.
-				err += vformat(TTR("\"Target SDK\" %d is higher than the default version %d. This may work, but wasn't tested and may be unstable."), target_sdk_int, AndroidSDKManager::DEFAULT_TARGET_SDK_VERSION);
+				err += vformat(TTR("\"Target SDK\" %d is higher than the default version %d. This may work, but wasn't tested and may be unstable."), target_sdk_int, AndroidExportSDKHelper::DEFAULT_TARGET_SDK_VERSION);
 				err += "\n";
 			}
 		}
@@ -2954,16 +2945,16 @@ bool EditorExportPlatformAndroid::has_valid_project_configuration(const Ref<Edit
 
 	if (_uses_vulkan(p_preset)) {
 		String min_sdk_str = p_preset->get("gradle_build/min_sdk");
-		int min_sdk_int = AndroidSDKManager::VULKAN_MIN_SDK_VERSION;
+		int min_sdk_int = AndroidExportSDKHelper::VULKAN_MIN_SDK_VERSION;
 		if (!min_sdk_str.is_empty()) { // Empty means no override, nothing to do.
 			if (min_sdk_str.is_valid_int()) {
 				min_sdk_int = min_sdk_str.to_int();
 			}
 		}
 		bool fallback_to_opengl3 = GLOBAL_GET("rendering/rendering_device/fallback_to_opengl3");
-		if (min_sdk_int < AndroidSDKManager::VULKAN_MIN_SDK_VERSION && !fallback_to_opengl3) {
+		if (min_sdk_int < AndroidExportSDKHelper::VULKAN_MIN_SDK_VERSION && !fallback_to_opengl3) {
 			// Warning only, so don't override `valid`.
-			err += vformat(TTR("\"Min SDK\" should be greater or equal to %d for the \"%s\" renderer."), AndroidSDKManager::VULKAN_MIN_SDK_VERSION, current_renderer);
+			err += vformat(TTR("\"Min SDK\" should be greater or equal to %d for the \"%s\" renderer."), AndroidExportSDKHelper::VULKAN_MIN_SDK_VERSION, current_renderer);
 			err += "\n";
 		}
 	}
@@ -3074,7 +3065,7 @@ void EditorExportPlatformAndroid::get_command_line_flags(const Ref<EditorExportP
 	}
 }
 
-Error EditorExportPlatformAndroid::sign_apk(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &export_path, EditorProgress &ep) {
+Error EditorExportPlatformAndroid::sign_apk(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &export_path, AuthoringProgress &ep) {
 	int export_format = int(p_preset->get("gradle_build/export_format"));
 	if (export_format != EXPORT_FORMAT_APK) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Code Signing"), TTR("Only APK signing is supported"));
@@ -3133,10 +3124,10 @@ Error EditorExportPlatformAndroid::sign_apk(const Ref<EditorExportPreset> &p_pre
 #else
 	String target_sdk_version = p_preset->get("gradle_build/target_sdk");
 	if (!target_sdk_version.is_valid_int()) {
-		target_sdk_version = itos(AndroidSDKManager::DEFAULT_TARGET_SDK_VERSION);
+		target_sdk_version = itos(AndroidExportSDKHelper::DEFAULT_TARGET_SDK_VERSION);
 	}
 
-	String apksigner = AndroidSDKManager::get_apksigner_path(target_sdk_version.to_int(), true);
+	String apksigner = AndroidExportSDKHelper::get_apksigner_path(target_sdk_version.to_int(), true);
 	print_verbose("Starting signing of the APK binary using " + apksigner);
 	if (apksigner == "<FAILED>") {
 		add_message(EXPORT_MESSAGE_WARNING, TTR("Code Signing"), TTR("All 'apksigner' tools located in Android SDK 'build-tools' directory failed to execute. Please check that you have the correct version installed for your target sdk version. The resulting APK is unsigned."));
@@ -3230,7 +3221,7 @@ Error EditorExportPlatformAndroid::sign_apk(const Ref<EditorExportPreset> &p_pre
 
 void EditorExportPlatformAndroid::_clear_tmp_src_dirs(const Ref<EditorExportPreset> &p_preset) {
 	Ref<DirAccess> da_res = DirAccess::create(DirAccess::ACCESS_RESOURCES);
-	String gradle_build_directory = ExportTemplateManager::get_android_build_directory(p_preset);
+	String gradle_build_directory = AndroidExportTemplateHelper::get_android_build_directory(p_preset);
 
 	// Clear the temporary AAR source dirs.
 	String aar_debug_src_dir = gradle_build_directory.path_join(AAR_DEBUG_SRC_DIR);
@@ -3275,7 +3266,7 @@ void EditorExportPlatformAndroid::_clear_tmp_src_dirs(const Ref<EditorExportPres
 
 void EditorExportPlatformAndroid::_clear_assets_directory(const Ref<EditorExportPreset> &p_preset) {
 	Ref<DirAccess> da_res = DirAccess::create(DirAccess::ACCESS_RESOURCES);
-	String gradle_build_directory = ExportTemplateManager::get_android_build_directory(p_preset);
+	String gradle_build_directory = AndroidExportTemplateHelper::get_android_build_directory(p_preset);
 
 	// Clear the default assets directory
 	String default_assets_directory = gradle_build_directory.path_join(DEFAULT_ASSETS_DIRECTORY);
@@ -3389,7 +3380,7 @@ String EditorExportPlatformAndroid::_resolve_export_plugin_android_library_path(
 bool EditorExportPlatformAndroid::_is_clean_build_required(const Ref<EditorExportPreset> &p_preset) {
 	bool first_build = last_gradle_build_time == 0;
 	bool have_plugins_changed = false;
-	String gradle_build_dir = ExportTemplateManager::get_android_build_directory(p_preset);
+	String gradle_build_dir = AndroidExportTemplateHelper::get_android_build_directory(p_preset);
 	bool has_build_dir_changed = last_gradle_build_dir != gradle_build_dir;
 
 	String plugin_names = _get_plugins_names(p_preset);
@@ -3508,10 +3499,10 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 	String src_apk;
 	Error err;
 
-	EditorProgress ep("export", TTR("Exporting for Android"), 105, true);
+	AuthoringProgress ep("export", TTR("Exporting for Android"), 105, true);
 
 	bool use_gradle_build = bool(p_preset->get("gradle_build/use_gradle_build"));
-	String gradle_build_directory = use_gradle_build ? ExportTemplateManager::get_android_build_directory(p_preset) : "";
+	String gradle_build_directory = use_gradle_build ? AndroidExportTemplateHelper::get_android_build_directory(p_preset) : "";
 	bool p_give_internet = p_flags.has_flag(DEBUG_FLAG_DUMB_CLIENT) || p_flags.has_flag(DEBUG_FLAG_REMOTE_DEBUG);
 	Vector<ABI> enabled_abis = get_enabled_abis(p_preset);
 
@@ -3572,7 +3563,7 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 				return ERR_SKIP;
 			}
 			print_verbose("Checking build directory...");
-			err = EditorNode::get_singleton()->setup_android_build_template(p_preset, true);
+			err = ERR_UNCONFIGURED;
 			if (err != OK) {
 				add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Unable to set up Android build directory. Please fix by manually deleting the \"%s\" directory and try again. Or enable automatic deletion in the Editor Settings (Export > Android > Build > Automatically Delete Build Directory)."), gradle_build_directory));
 				return ERR_UNCONFIGURED;
@@ -3696,11 +3687,11 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 		String version_name = p_preset->get_version("version/name");
 		String min_sdk_version = p_preset->get("gradle_build/min_sdk");
 		if (!min_sdk_version.is_valid_int()) {
-			min_sdk_version = _uses_vulkan(p_preset) ? itos(AndroidSDKManager::VULKAN_MIN_SDK_VERSION) : itos(AndroidSDKManager::DEFAULT_MIN_SDK_VERSION);
+			min_sdk_version = _uses_vulkan(p_preset) ? itos(AndroidExportSDKHelper::VULKAN_MIN_SDK_VERSION) : itos(AndroidExportSDKHelper::DEFAULT_MIN_SDK_VERSION);
 		}
 		String target_sdk_version = p_preset->get("gradle_build/target_sdk");
 		if (!target_sdk_version.is_valid_int()) {
-			target_sdk_version = itos(AndroidSDKManager::DEFAULT_TARGET_SDK_VERSION);
+			target_sdk_version = itos(AndroidExportSDKHelper::DEFAULT_TARGET_SDK_VERSION);
 		}
 		String enabled_abi_string = join_abis(enabled_abis, "|", false);
 		String sign_flag = bool_to_string(should_sign);
@@ -3917,7 +3908,8 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 				copy_args);
 #else
 		String build_project_output;
-		int result = EditorNode::get_singleton()->execute_and_show_output(TTR("Building Android Project (gradle)"), build_command, cmdline, true, false, &build_project_output);
+		int result = -1;
+		OS::get_singleton()->execute(build_command, cmdline, &build_project_output, &result, true);
 		if (result != 0) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Building of Android project failed, check output for the error:") + "\n\n" + build_project_output);
 			return ERR_CANT_CREATE;
@@ -3927,7 +3919,8 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 
 		print_verbose("Copying Android binary using gradle command: " + String("\n") + build_command + " " + join_list(copy_args, String(" ")));
 		String copy_binary_output;
-		int copy_result = EditorNode::get_singleton()->execute_and_show_output(TTR("Moving output"), build_command, copy_args, true, false, &copy_binary_output);
+		int copy_result = -1;
+		OS::get_singleton()->execute(build_command, copy_args, &copy_binary_output, &copy_result, true);
 		if (copy_result != 0) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Unable to copy and rename export file:") + "\n\n" + copy_binary_output);
 			return ERR_CANT_CREATE;
@@ -4329,28 +4322,12 @@ void EditorExportPlatformAndroid::resolve_platform_feature_priorities(const Ref<
 }
 
 void EditorExportPlatformAndroid::initialize() {
-	if (EditorNode::get_singleton()) {
-		Ref<Image> img = memnew(Image);
-		const bool upsample = !Math::is_equal_approx(Math::round(EDSCALE), EDSCALE);
-
-		ImageLoaderSVG::create_image_from_string(img, _android_logo_svg, EDSCALE, upsample, HashMap<Color, Color>());
-		logo = ImageTexture::create_from_image(img);
-
-		ImageLoaderSVG::create_image_from_string(img, _android_run_icon_svg, EDSCALE, upsample, HashMap<Color, Color>());
-		run_icon = ImageTexture::create_from_image(img);
-
 #ifndef DISABLE_DEPRECATED
-		android_plugins_changed.set();
+	android_plugins_changed.set();
 #endif // DISABLE_DEPRECATED
 #ifndef ANDROID_ENABLED
-		devices_changed.set();
-		AndroidSDKManager::create_editor_debug_keystore_if_needed();
-		_update_preset_status();
-		use_scrcpy = EditorSettings::get_singleton()->get_project_metadata("android", "use_scrcpy", false);
-#else // ANDROID_ENABLED
-		android_editor_gradle_runner = memnew(AndroidEditorGradleRunner);
+	devices_changed.set();
 #endif // ANDROID_ENABLED
-	}
 }
 
 EditorExportPlatformAndroid::~EditorExportPlatformAndroid() {

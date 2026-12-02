@@ -522,7 +522,7 @@ protected:
 	virtual void _update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_texture_repeat) override;
 
 public:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual bool _edit_is_selected_on_click(const Point2 &p_point, double p_tolerance) const override;
 #endif
 

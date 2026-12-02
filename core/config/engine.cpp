@@ -344,7 +344,7 @@ Object *Engine::get_singleton_object(const StringName &p_name) const {
 	HashMap<StringName, Object *>::ConstIterator E = singleton_ptrs.find(p_name);
 	ERR_FAIL_COND_V_MSG(!E, nullptr, vformat("Failed to retrieve non-existent singleton '%s'.", p_name));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (!is_editor_hint() && is_singleton_editor_only(p_name)) {
 		ERR_FAIL_V_MSG(nullptr, vformat("Can't retrieve singleton '%s' outside of editor.", p_name));
 	}
@@ -395,7 +395,7 @@ bool Engine::has_singleton(const StringName &p_name) const {
 
 void Engine::get_singletons(List<Singleton> *p_singletons) {
 	for (const Singleton &E : singletons) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (!is_editor_hint() && E.editor_only) {
 			continue;
 		}

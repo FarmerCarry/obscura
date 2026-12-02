@@ -14,7 +14,7 @@ thirdparty_obj = []
 thirdparty_dir = "#thirdparty/basis_universal/"
 
 # Only build the encoder for editor builds
-basisu_encoder = env.editor_build
+basisu_encoder = env.editor_build or env.authoring_build
 
 # Sync list with upstream CMakeLists.txt
 if basisu_encoder:

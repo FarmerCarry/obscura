@@ -47,7 +47,7 @@ struct CompressedString {
 bool OptimizedTranslation::generate(const Ref<Translation> &p_from) {
 	// This method compresses a Translation instance.
 	// Right now, it doesn't handle context or plurals.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ERR_FAIL_COND_V(p_from.is_null(), false);
 
 	List<StringName> keys;

@@ -178,7 +178,7 @@ void PropertyListHelper::get_property_list(List<PropertyInfo> *p_list) const {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 void PropertyListHelper::documentation_get_property_list(List<PropertyInfo> *r_list) const {
 	for (const KeyValue<String, Property> &E : property_list) {

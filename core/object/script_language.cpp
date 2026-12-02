@@ -135,7 +135,7 @@ int Script::get_script_method_argument_count(const StringName &p_method, bool *r
 	return mi.arguments.size();
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 PropertyInfo Script::get_class_category() const {
 	String path = get_path();
@@ -158,7 +158,7 @@ PropertyInfo Script::get_class_category() const {
 	return PropertyInfo(Variant::NIL, scr_name, PROPERTY_HINT_NONE, path, PROPERTY_USAGE_CATEGORY);
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 void Script::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("can_instantiate"), &Script::can_instantiate);
@@ -198,7 +198,7 @@ void Script::_bind_methods() {
 }
 
 void Script::reload_from_file() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint() && is_tool()) {
 		get_language()->reload_tool_script(this);
 	} else {
@@ -709,7 +709,7 @@ bool PlaceHolderScriptInstance::has_method(const StringName &p_method) const {
 
 Variant PlaceHolderScriptInstance::callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
 	r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
-#if TOOLS_ENABLED
+#if AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return String("Attempt to call a method on a placeholder instance. Check if the script is in tool mode.");
 	} else {
@@ -717,7 +717,7 @@ Variant PlaceHolderScriptInstance::callp(const StringName &p_method, const Varia
 	}
 #else
 	return Variant();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 void PlaceHolderScriptInstance::update(const List<PropertyInfo> &p_properties, const HashMap<StringName, Variant> &p_values) {

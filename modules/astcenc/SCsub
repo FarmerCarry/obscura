@@ -44,7 +44,7 @@ env_thirdparty.force_optimization_on_debug()
 env_thirdparty.disable_warnings()
 
 # Build the encoder only for editor builds
-astc_encoder = env.editor_build
+astc_encoder = env.editor_build or env.authoring_build
 
 if not astc_encoder:
     env_thirdparty.Append(CPPDEFINES=[("ASTCENC_DECOMPRESS_ONLY")])

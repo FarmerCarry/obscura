@@ -438,7 +438,7 @@ public:
 
 	void clear(bool p_free_submenus = true);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	PackedStringArray get_configuration_warnings() const override;
 #endif
 

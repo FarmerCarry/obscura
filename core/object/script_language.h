@@ -41,9 +41,9 @@ class ScriptLanguage;
 template <typename T>
 class TypedArray;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 class EditorLanguage;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 typedef void (*ScriptEditRequestFunction)(const String &p_path);
 
@@ -161,12 +161,12 @@ public:
 	virtual void set_source_code(const String &p_code) = 0;
 	virtual Error reload(bool p_keep_state = false) = 0;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual StringName get_doc_class_name() const = 0;
 	virtual Vector<DocData::ClassDoc> get_documentation() const = 0;
 	virtual String get_class_icon_path() const = 0;
 	virtual PropertyInfo get_class_category() const;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	// TODO: In the next compat breakage rename to `*_script_*` to disambiguate from `Object::has_method()`.
 	virtual bool has_method(const StringName &p_method) const = 0;
@@ -225,10 +225,10 @@ public:
 	virtual void finish() = 0;
 
 	/* EDITOR FUNCTIONS */
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Must not return `nullptr`. `EditorLanguage` can be used as default implementation for languages without editor support.
 	virtual EditorLanguage *get_editor_language() = 0;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	enum TemplateLocation {
 		TEMPLATE_BUILT_IN,

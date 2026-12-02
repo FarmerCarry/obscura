@@ -739,7 +739,7 @@ bool SceneTree::process(double p_time) {
 
 	_call_idle_callbacks();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #ifndef _3D_DISABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		String env_path = GLOBAL_GET("rendering/environment/defaults/default_environment");
@@ -777,7 +777,7 @@ bool SceneTree::process(double p_time) {
 		}
 	}
 #endif // _3D_DISABLED
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	// Second pass of scene tree fixed timestep interpolation.
 	// ToDo: Possibly needs another flush_transform_notifications here
@@ -1665,13 +1665,13 @@ int SceneTree::get_node_count() const {
 }
 
 void SceneTree::set_edited_scene_root(Node *p_node) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	edited_scene_root = p_node;
 #endif
 }
 
 Node *SceneTree::get_edited_scene_root() const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	return edited_scene_root;
 #else
 	return nullptr;
@@ -2037,7 +2037,7 @@ void SceneTree::add_idle_callback(IdleCallback p_callback) {
 	idle_callbacks[idle_callback_count++] = p_callback;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void SceneTree::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	bool add_options = false;
 	if (p_idx == 0) {
@@ -2251,7 +2251,7 @@ SceneTree::SceneTree() {
 
 	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp(this, &SceneTree::_project_settings_changed));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	edited_scene_root = nullptr;
 #endif
 

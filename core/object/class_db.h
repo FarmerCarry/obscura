@@ -132,7 +132,7 @@ public:
 		HashMap<StringName, List<StringName>> linked_properties;
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		List<StringName> dependency_list;
 #endif
 
@@ -186,7 +186,7 @@ public:
 	static HashMap<StringName, StringName> resource_base_extensions;
 	static HashMap<StringName, StringName> compat_classes;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	static HashMap<StringName, ObjectGDExtension> placeholder_extensions;
 #endif
 
@@ -315,7 +315,7 @@ public:
 	}
 
 	static void get_class_list(LocalVector<StringName> &p_classes);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	static void get_extensions_class_list(LocalVector<StringName> &p_classes);
 	static void get_extension_class_list(const Ref<GDExtension> &p_extension, List<StringName> *p_classes);
 	static ObjectGDExtension *get_placeholder_extension(const StringName &p_class);
@@ -510,7 +510,7 @@ public:
 	static bool is_class_reloadable(const StringName &p_class);
 	static bool is_class_runtime(const StringName &p_class);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	static void add_class_dependency(const StringName &p_class, const StringName &p_dependency);
 	static void get_class_dependencies(const StringName &p_class, List<StringName> *r_rependencies);
 #endif

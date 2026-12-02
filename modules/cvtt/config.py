@@ -1,5 +1,5 @@
 def can_build(env, platform):
-    return env.editor_build or env["cvtt_export_templates"]
+    return env.editor_build or env.authoring_build or env["cvtt_export_templates"]
 
 
 def get_opts(platform):

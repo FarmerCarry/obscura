@@ -301,7 +301,7 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 		print_verbose(vformat("Failed loading resource: %s", p_path));
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		if (ResourceFormatImporter::get_singleton()->get_importer_by_file(p_path).is_valid()) {
 			// The format is known to the editor, but the file hasn't been imported
@@ -316,7 +316,7 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 
 	ERR_FAIL_COND_V_MSG(found, Ref<Resource>(), vformat("Failed loading resource: %s.", p_path));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Ref<FileAccess> file_check = FileAccess::create(FileAccess::ACCESS_RESOURCES);
 	if (!file_check->file_exists(p_path)) {
 		if (r_error) {
@@ -606,7 +606,7 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 			load_task.resource->set_as_translation_remapped(true);
 		}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		load_task.resource->set_edited(false);
 		if (timestamp_on_load) {
 			uint64_t mt = FileAccess::get_modified_time(remapped_path);

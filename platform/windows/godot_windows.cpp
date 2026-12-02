@@ -33,11 +33,15 @@
 #include "core/profiling/profiling.h"
 #include "main/main.h"
 
+#ifdef AUTHORING_ENABLED
+#include "authoring/core/stdout_isolation.h"
+#endif
+
 #include <clocale>
 
 // For export templates, add a section; the exporter will patch it to enclose
 // the data appended to the executable (bundled PCK).
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 #if defined _MSC_VER
 #pragma section("pck", read)
 __declspec(allocate("pck")) static char dummy[8] = { 0 };
@@ -75,15 +79,19 @@ int widechar_main(int argc, wchar_t **argv) {
 	// Must be called before any window is created.
 	DisableProcessWindowsGhosting();
 
-	OS_Windows os(nullptr);
-
-	setlocale(LC_CTYPE, "");
-
 	char **argv_utf8 = new char *[argc];
 
 	for (int i = 0; i < argc; ++i) {
 		argv_utf8[i] = wc_to_utf8(argv[i]);
 	}
+
+#ifdef AUTHORING_ENABLED
+	AuthoringStdoutIsolation::init_early(argc, argv_utf8);
+#endif
+
+	OS_Windows os(nullptr);
+
+	setlocale(LC_CTYPE, "");
 
 	TEST_MAIN_PARAM_OVERRIDE(argc, argv_utf8)
 

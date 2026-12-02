@@ -951,7 +951,7 @@ bool GridMap::_octant_update(const OctantKey &p_key) {
 			const LocalVector<MultiMeshItemPlacement> &mm_item_placements = E.value;
 			for (const MultiMeshItemPlacement &mm_item_placement : mm_item_placements) {
 				RS::get_singleton()->multimesh_instance_set_transform(mm, idx, mm_item_placement.transform);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 				Octant::MultimeshInstance::Item it;
 				it.index = idx;

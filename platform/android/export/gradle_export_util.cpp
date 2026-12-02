@@ -37,7 +37,7 @@
 #include "core/string/translation_server.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_plugin.h"
-#include "editor/export/export_template_manager.h"
+#include "authoring/core/android_export_helpers.h"
 
 int _get_android_orientation_value(DisplayServerEnums::ScreenOrientation screen_orientation) {
 	switch (screen_orientation) {
@@ -218,7 +218,7 @@ Error _create_project_name_strings_files(const Ref<EditorExportPreset> &p_preset
 	store_string_at_path(p_export_src_dir.path_join("res/values/godot_project_name_string.xml"), processed_default_xml_string);
 
 	// Searches the Gradle project res/ directory to find all supported locales
-	const String reference_values_parent_dir = ExportTemplateManager::get_android_build_directory(p_preset).path_join("dataLib/src/main/res");
+	const String reference_values_parent_dir = AndroidExportTemplateHelper::get_android_build_directory(p_preset).path_join("dataLib/src/main/res");
 	Ref<DirAccess> da = DirAccess::open(reference_values_parent_dir);
 	if (da.is_null()) {
 		if (OS::get_singleton()->is_stdout_verbose()) {

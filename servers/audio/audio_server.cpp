@@ -42,7 +42,7 @@
 #include "servers/audio/audio_frame.h"
 #include "servers/audio/effects/audio_effect_compressor.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #define MARK_EDITED set_edited(true);
 #else
 #define MARK_EDITED
@@ -1349,7 +1349,7 @@ void AudioServer::init() {
 		AudioDriver::get_singleton()->set_sample_bus_count(1);
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	set_edited(false); //avoid editors from thinking this was edited
 #endif
 
@@ -1642,7 +1642,7 @@ void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {
 		}
 		_update_bus_effects(i);
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	set_edited(false);
 #endif
 	unlock();
@@ -1768,7 +1768,7 @@ void AudioServer::set_enable_tagging_used_audio_streams(bool p_enable) {
 	tag_used_audio_streams = p_enable;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void AudioServer::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	const String pf = p_function;
 	if ((p_idx == 0 && pf == "get_bus_index") || (p_idx == 1 && pf == "set_bus_send")) {

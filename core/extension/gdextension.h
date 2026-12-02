@@ -48,7 +48,7 @@ class GDExtension : public Resource {
 	struct Extension {
 		ObjectGDExtension gdextension;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		bool is_reloading = false;
 		HashMap<StringName, GDExtensionMethodBind *> methods;
 		HashSet<ObjectID> instances;
@@ -101,7 +101,7 @@ class GDExtension : public Resource {
 	GDExtensionInitialization initialization;
 	int32_t level_initialized = -1;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool is_reloading = false;
 	Vector<ObjectID> instance_bindings;
 	GDExtensionEditorGetClassesUsedCallback get_classes_used_callback = nullptr;
@@ -155,7 +155,7 @@ protected:
 #endif
 
 public:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool is_reloadable() const { return reloadable; }
 	void set_reloadable(bool p_reloadable) { reloadable = p_reloadable; }
 
@@ -181,7 +181,7 @@ public:
 
 VARIANT_ENUM_CAST(GDExtension::InitializationLevel)
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 class GDExtensionEditorPlugins {
 private:
 	static inline Vector<StringName> extension_classes;
@@ -207,6 +207,7 @@ public:
 class GDExtensionEditorHelp {
 protected:
 	friend class EditorHelp;
+	friend class DocRegistry;
 
 	// Similarly to EditorNode above, we need to be able to ask EditorHelp to parse
 	// new documentation data. Note though that, differently from EditorHelp, this
@@ -223,4 +224,4 @@ public:
 	static void remove_class(const String &p_class);
 };
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

@@ -51,7 +51,7 @@ bool AnimatableBody2D::is_sync_to_physics_enabled() const {
 }
 
 void AnimatableBody2D::_update_kinematic_motion() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}

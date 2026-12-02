@@ -43,9 +43,9 @@ enum RotationAxis : int;
 class SpringBoneSimulator3D : public SkeletonModifier3D {
 	GDCLASS(SpringBoneSimulator3D, SkeletonModifier3D);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool saving = false;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	bool joints_dirty = false;
 
@@ -185,11 +185,11 @@ protected:
 
 	void _update_bone_axis(Skeleton3D *p_skeleton, SpringBone3DSetting *p_setting);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool gizmo_dirty = false;
 	void _make_gizmo_dirty();
 	void _redraw_gizmo();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual void add_child_notify(Node *p_child) override;
 	virtual void move_child_notify(Node *p_child) override;
@@ -319,10 +319,10 @@ public:
 	// To process manually.
 	void reset();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Vector3 get_bone_vector(int p_index, int p_joint) const;
 	virtual bool is_processed_on_saving() const override { return true; }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	~SpringBoneSimulator3D();
 };

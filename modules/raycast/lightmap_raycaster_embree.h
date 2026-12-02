@@ -30,7 +30,7 @@
 
 #pragma once
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "core/io/image.h"
 #include "core/object/object.h"
@@ -76,4 +76,4 @@ public:
 	~LightmapRaycasterEmbree();
 };
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

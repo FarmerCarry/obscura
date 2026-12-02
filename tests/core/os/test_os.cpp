@@ -114,7 +114,7 @@ TEST_CASE("[OS] Ticks") {
 }
 
 TEST_CASE("[OS] Feature tags") {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	CHECK_MESSAGE(
 			OS::get_singleton()->has_feature("editor"),
 			"The binary has the \"editor\" feature tag.");
@@ -149,7 +149,7 @@ TEST_CASE("[OS] Feature tags") {
 			OS::get_singleton()->has_feature("template_release"),
 			"The binary has the \"template_release\" feature tag.");
 #endif // DEBUG_ENABLED
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 TEST_CASE("[OS] Process ID") {

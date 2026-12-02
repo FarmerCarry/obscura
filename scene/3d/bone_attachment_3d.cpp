@@ -342,7 +342,7 @@ void BoneAttachment3D::on_skeleton_update() {
 	updating = false;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void BoneAttachment3D::notify_skeleton_bones_renamed(Node *p_base_scene, Skeleton3D *p_skeleton, Dictionary p_rename_map) {
 	const Skeleton3D *parent = nullptr;
 	if (use_external_skeleton) {
@@ -369,7 +369,7 @@ void BoneAttachment3D::notify_rebind_required() {
 	bone_idx = -1;
 	_check_bind();
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 BoneAttachment3D::BoneAttachment3D() {
 	set_physics_interpolation_mode(PHYSICS_INTERPOLATION_MODE_OFF);

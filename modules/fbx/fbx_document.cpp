@@ -54,7 +54,7 @@
 #include "modules/gltf/structures/gltf_animation.h"
 #include "modules/gltf/structures/gltf_camera.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/file_system/editor_file_system.h"
 #endif
 
@@ -947,7 +947,7 @@ GLTFImageIndex FBXDocument::_parse_image_save_image(Ref<FBXState> p_state, const
 		p_state->source_images.push_back(Ref<Image>());
 		return p_state->images.size() - 1;
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint() && handling == FBXState::HandleBinaryImageMode::HANDLE_BINARY_IMAGE_MODE_EXTRACT_TEXTURES) {
 		if (p_state->base_path.is_empty()) {
 			if (p_index < 0) {
@@ -1024,7 +1024,7 @@ GLTFImageIndex FBXDocument::_parse_image_save_image(Ref<FBXState> p_state, const
 		}
 		return p_state->images.size() - 1;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	if (handling == FBXState::HANDLE_BINARY_IMAGE_MODE_EMBED_AS_BASISU) {
 		Ref<PortableCompressedTexture2D> tex;
 		tex.instantiate();

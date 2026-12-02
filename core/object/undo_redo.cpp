@@ -366,7 +366,7 @@ void UndoRedo::_process_operation_list(List<Operation>::Element *r_elements, boo
 					if (ce.error != Callable::CallError::CALL_OK) {
 						ERR_PRINT(vformat("Error calling UndoRedo method operation '%s': %s.", String(op.name), Variant::get_call_error_text(obj, op.name, nullptr, 0, ce)));
 					}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					Resource *res = Object::cast_to<Resource>(obj);
 					if (res) {
 						res->set_edited(true);
@@ -402,7 +402,7 @@ void UndoRedo::_process_operation_list(List<Operation>::Element *r_elements, boo
 				}
 				if (p_execute) {
 					obj->set(op.name, op.value);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					Resource *res = Object::cast_to<Resource>(obj);
 					if (res) {
 						res->set_edited(true);

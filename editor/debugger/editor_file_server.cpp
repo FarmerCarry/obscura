@@ -30,7 +30,7 @@
 
 #include "editor_file_server.h"
 
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/settings/editor_settings.h"
 
@@ -116,7 +116,7 @@ void EditorFileServer::poll() {
 	ERR_FAIL_COND(tcp_peer.is_null());
 
 	// Got a connection!
-	EditorProgress pr("updating_remote_file_system", TTR("Updating assets on target device:"), 105);
+	AuthoringProgress pr("updating_remote_file_system", TTR("Updating assets on target device:"), 105);
 
 	pr.step(TTR("Syncing headers"), 0, true);
 	print_verbose("EFS: Connecting taken!");

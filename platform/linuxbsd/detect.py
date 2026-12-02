@@ -296,7 +296,7 @@ def configure(env: "SConsEnvironment"):
     if not env["builtin_libtheora"]:
         env["builtin_libogg"] = False  # Needed to link against system libtheora
         env["builtin_libvorbis"] = False  # Needed to link against system libtheora
-        if env.editor_build:
+        if env.editor_build or env.authoring_build:
             env.ParseConfig("pkg-config theora theoradec theoraenc --cflags --libs")
         else:
             env.ParseConfig("pkg-config theora theoradec --cflags --libs")
@@ -306,7 +306,7 @@ def configure(env: "SConsEnvironment"):
 
     if not env["builtin_libvorbis"]:
         env["builtin_libogg"] = False  # Needed to link against system libvorbis
-        if env.editor_build:
+        if env.editor_build or env.authoring_build:
             env.ParseConfig("pkg-config vorbis vorbisfile vorbisenc --cflags --libs")
         else:
             env.ParseConfig("pkg-config vorbis vorbisfile --cflags --libs")

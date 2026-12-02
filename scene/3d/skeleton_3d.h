@@ -67,9 +67,9 @@ class Skeleton3D : public Node3D {
 
 	const Vector3 DEFAULT_SKIN_SCALE = Vector3(1, 1, 1);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool saving = false;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #if !defined(DISABLE_DEPRECATED) && !defined(PHYSICS_3D_DISABLED)
 	bool animate_physical_bones = true;

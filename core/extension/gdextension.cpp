@@ -58,7 +58,7 @@ class GDExtensionMethodBind : public MethodBind {
 	List<PropertyInfo> arguments_info;
 	List<GodotTypeInfo::Metadata> arguments_metadata;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	friend class GDExtension;
 
 	StringName name;
@@ -83,7 +83,7 @@ protected:
 	}
 
 public:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual bool is_valid() const override { return valid; }
 #endif
 
@@ -98,7 +98,7 @@ public:
 #endif // DEBUG_ENABLED
 
 	virtual Variant call(Object *p_object, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) const override {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		ERR_FAIL_COND_V_MSG(!valid, Variant(), vformat("Cannot call invalid GDExtension method bind '%s'. It's probably cached - you may need to restart Godot.", name));
 		ERR_FAIL_COND_V_MSG(p_object && p_object->is_extension_placeholder(), Variant(), vformat("Cannot call GDExtension method bind '%s' on placeholder instance.", name));
 #endif
@@ -112,7 +112,7 @@ public:
 		return ret;
 	}
 	virtual void validated_call(Object *p_object, const Variant **p_args, Variant *r_ret) const override {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		ERR_FAIL_COND_MSG(!valid, vformat("Cannot call invalid GDExtension method bind '%s'. It's probably cached - you may need to restart Godot.", name));
 		ERR_FAIL_COND_MSG(p_object && p_object->is_extension_placeholder(), vformat("Cannot call GDExtension method bind '%s' on placeholder instance.", name));
 #endif
@@ -144,7 +144,7 @@ public:
 	}
 
 	virtual void ptrcall(Object *p_object, const void **p_args, void *r_ret) const override {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		ERR_FAIL_COND_MSG(!valid, vformat("Cannot call invalid GDExtension method bind '%s'. It's probably cached - you may need to restart Godot.", name));
 		ERR_FAIL_COND_MSG(p_object && p_object->is_extension_placeholder(), vformat("Cannot call GDExtension method bind '%s' on placeholder instance.", name));
 #endif
@@ -157,7 +157,7 @@ public:
 		return vararg;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool try_update(const GDExtensionClassMethodInfo *p_method_info) {
 		if (is_static() != (bool)(p_method_info->method_flags & GDEXTENSION_METHOD_FLAG_STATIC)) {
 			return false;
@@ -192,7 +192,7 @@ public:
 #endif
 
 	void update(const GDExtensionClassMethodInfo *p_method_info) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		name = *reinterpret_cast<StringName *>(p_method_info->name);
 #endif
 		method_userdata = p_method_info->method_userdata;
@@ -467,7 +467,7 @@ void GDExtension::_register_extension_class_internal(GDExtensionClassLibraryPtr 
 		ERR_FAIL_MSG(vformat("Attempt to register an extension class '%s' using non-existing parent class '%s'.", String(class_name), String(parent_class_name)));
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Extension *extension = nullptr;
 	bool is_runtime = (bool)p_extension_funcs->is_runtime;
 	if (self->is_reloading && self->extension_classes.has(class_name)) {
@@ -514,7 +514,7 @@ void GDExtension::_register_extension_class_internal(GDExtensionClassLibraryPtr 
 	extension->gdextension.is_virtual = p_extension_funcs->is_virtual;
 	extension->gdextension.is_abstract = p_extension_funcs->is_abstract;
 	extension->gdextension.is_exposed = p_extension_funcs->is_exposed;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	extension->gdextension.is_runtime = is_runtime;
 #endif
 	extension->gdextension.set = p_extension_funcs->set_func;
@@ -549,7 +549,7 @@ void GDExtension::_register_extension_class_internal(GDExtensionClassLibraryPtr 
 	extension->gdextension.call_virtual_with_data = p_extension_funcs->call_virtual_with_data_func;
 
 	extension->gdextension.reloadable = self->reloadable;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (extension->gdextension.reloadable) {
 		extension->gdextension.tracking_userdata = extension;
 		extension->gdextension.track_instance = &GDExtension::_track_instance;
@@ -580,7 +580,7 @@ void GDExtension::_register_extension_class_method(GDExtensionClassLibraryPtr p_
 
 	bool is_from_old_extension = false;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Extension *extension = &self->extension_classes[class_name];
 	GDExtensionMethodBind *method = nullptr;
 
@@ -629,7 +629,7 @@ void GDExtension::_register_extension_class_integer_constant(GDExtensionClassLib
 	StringName constant_name = *reinterpret_cast<const StringName *>(p_constant_name);
 	ERR_FAIL_COND_MSG(!self->extension_classes.has(class_name), vformat("Attempt to register extension constant '%s' for unexisting class '%s'.", constant_name, class_name));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// If the extension is still marked as reloading, that means it failed to register again.
 	Extension *extension = &self->extension_classes[class_name];
 	if (extension->is_reloading) {
@@ -653,7 +653,7 @@ void GDExtension::_register_extension_class_property_indexed(GDExtensionClassLib
 	String property_name = *reinterpret_cast<const StringName *>(p_info->name);
 	ERR_FAIL_COND_MSG(!self->extension_classes.has(class_name), vformat("Attempt to register extension class property '%s' for unexisting class '%s'.", property_name, class_name));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// If the extension is still marked as reloading, that means it failed to register again.
 	Extension *extension = &self->extension_classes[class_name];
 	if (extension->is_reloading) {
@@ -674,7 +674,7 @@ void GDExtension::_register_extension_class_property_group(GDExtensionClassLibra
 	String prefix = *reinterpret_cast<const String *>(p_prefix);
 	ERR_FAIL_COND_MSG(!self->extension_classes.has(class_name), vformat("Attempt to register extension class property group '%s' for unexisting class '%s'.", group_name, class_name));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// If the extension is still marked as reloading, that means it failed to register again.
 	Extension *extension = &self->extension_classes[class_name];
 	if (extension->is_reloading) {
@@ -693,7 +693,7 @@ void GDExtension::_register_extension_class_property_subgroup(GDExtensionClassLi
 	String prefix = *reinterpret_cast<const String *>(p_prefix);
 	ERR_FAIL_COND_MSG(!self->extension_classes.has(class_name), vformat("Attempt to register extension class property subgroup '%s' for unexisting class '%s'.", subgroup_name, class_name));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// If the extension is still marked as reloading, that means it failed to register again.
 	Extension *extension = &self->extension_classes[class_name];
 	if (extension->is_reloading) {
@@ -711,7 +711,7 @@ void GDExtension::_register_extension_class_signal(GDExtensionClassLibraryPtr p_
 	StringName signal_name = *reinterpret_cast<const StringName *>(p_signal_name);
 	ERR_FAIL_COND_MSG(!self->extension_classes.has(class_name), vformat("Attempt to register extension class signal '%s' for unexisting class '%s'.", signal_name, class_name));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// If the extension is still marked as reloading, that means it failed to register again.
 	Extension *extension = &self->extension_classes[class_name];
 	if (extension->is_reloading) {
@@ -735,7 +735,7 @@ void GDExtension::_unregister_extension_class(GDExtensionClassLibraryPtr p_libra
 	ERR_FAIL_COND_MSG(!self->extension_classes.has(class_name), vformat("Attempt to unregister unexisting extension class '%s'.", class_name));
 
 	Extension *ext = &self->extension_classes[class_name];
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (ext->is_reloading) {
 		self->_clear_extension(ext);
 	}
@@ -748,7 +748,7 @@ void GDExtension::_unregister_extension_class(GDExtensionClassLibraryPtr p_libra
 		ext->gdextension.parent->children.erase(&ext->gdextension);
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (!ext->is_reloading) {
 		self->extension_classes.erase(class_name);
 	}
@@ -772,7 +772,7 @@ void GDExtension::_get_library_path(GDExtensionClassLibraryPtr p_library, GDExte
 }
 
 void GDExtension::_register_get_classes_used_callback(GDExtensionClassLibraryPtr p_library, GDExtensionEditorGetClassesUsedCallback p_callback) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	GDExtension *self = reinterpret_cast<GDExtension *>(p_library);
 	self->get_classes_used_callback = p_callback;
 #endif
@@ -827,7 +827,7 @@ void GDExtension::close_library() {
 
 	class_icon_paths.clear();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	instance_bindings.clear();
 #endif
 }
@@ -907,7 +907,7 @@ void GDExtension::finalize_gdextensions() {
 	gdextension_interface_functions.clear();
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 bool GDExtension::has_library_changed() const {
 	return loader->has_library_changed();
@@ -1119,4 +1119,4 @@ void GDExtensionEditorHelp::remove_class(const String &p_class) {
 	ERR_FAIL_NULL(editor_help_remove_class);
 	editor_help_remove_class(p_class);
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

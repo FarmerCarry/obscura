@@ -243,7 +243,7 @@ void SpriteFrames::_set_animations(const Array &p_animations) {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void SpriteFrames::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	const String pf = p_function;
 	if (p_idx == 0) {

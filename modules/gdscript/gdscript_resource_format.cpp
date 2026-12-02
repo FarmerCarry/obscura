@@ -36,9 +36,9 @@
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "modules/gdscript/editor/gdscript_editor_language.h"
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 Ref<Resource> ResourceFormatLoaderGDScript::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
 	Error err;
@@ -95,7 +95,7 @@ void ResourceFormatLoaderGDScript::get_dependencies(const String &p_path, List<S
 }
 
 void ResourceFormatLoaderGDScript::get_classes_used(const String &p_path, HashSet<StringName> *r_classes) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Ref<GDScript> scr = ResourceLoader::load(p_path);
 	if (scr.is_null()) {
 		return;
@@ -149,7 +149,7 @@ void ResourceFormatLoaderGDScript::get_classes_used(const String &p_path, HashSe
 
 		current = tokenizer.scan();
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 Error ResourceFormatSaverGDScript::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {

@@ -165,7 +165,7 @@ Error ResourceLoaderText::_parse_ext_resource(VariantParser::Stream *p_stream, R
 		} else {
 			r_res = Ref<Resource>();
 		}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (r_res.is_null()) {
 			// Hack to allow checking original path.
 			r_res.instantiate();
@@ -482,7 +482,7 @@ Error ResourceLoaderText::load() {
 				// If a UID is found and the path is valid, it will be used, otherwise, it falls back to the path.
 				path = ResourceUID::get_singleton()->get_id_path(uid);
 			} else {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				// Silence a warning that can happen during the initial filesystem scan due to cache being regenerated.
 				if (ResourceLoader::get_resource_uid(path) != uid) {
 					WARN_PRINT(String(res_path + ":" + itos(lines) + " - ext_resource, invalid UID: " + uidt + " - using text path instead: " + path).utf8().get_data());
@@ -520,7 +520,7 @@ Error ResourceLoaderText::load() {
 		ERR_FAIL_COND_V_MSG(error, error, _get_error_string());
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	for (const KeyValue<String, ExtResource> &E : ext_resources) {
 		// Remember ID for saving.
 		Resource::set_resource_id_for_path(local_path, E.value.path, E.key);
@@ -2026,7 +2026,7 @@ Error ResourceFormatSaverTextInstance::save(const String &p_path, const Ref<Reso
 		f->store_line("]\n"); // One empty line.
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Keep order from cached ids.
 	HashSet<String> cached_ids_found;
 	for (KeyValue<Ref<Resource>, String> &E : external_resources) {
@@ -2149,7 +2149,7 @@ Error ResourceFormatSaverTextInstance::save(const String &p_path, const Ref<Reso
 			}
 
 			internal_resources[res] = id;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			res->set_edited(false);
 #endif
 		}

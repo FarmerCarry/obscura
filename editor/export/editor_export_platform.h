@@ -41,7 +41,7 @@ class Image;
 class Node;
 class RichTextLabel;
 class Texture2D;
-struct EditorProgress;
+struct AuthoringProgress;
 struct SharedObject;
 
 typedef void *zipFile;
@@ -107,7 +107,7 @@ public:
 		String salt;
 		Ref<FileAccess> f;
 		Vector<SavedData> file_ofs;
-		EditorProgress *ep = nullptr;
+		AuthoringProgress *ep = nullptr;
 		Vector<SharedObject> *so_files = nullptr;
 		bool use_sparse_pck = false;
 	};
@@ -119,7 +119,7 @@ public:
 private:
 	struct ZipData {
 		void *zip = nullptr;
-		EditorProgress *ep = nullptr;
+		AuthoringProgress *ep = nullptr;
 		Vector<SharedObject> *so_files = nullptr;
 		int file_count = 0;
 	};

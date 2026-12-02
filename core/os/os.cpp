@@ -482,7 +482,7 @@ bool OS::has_feature(const String &p_feature) {
 	}
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_feature == "editor") {
 		return true;
 	}
@@ -506,7 +506,7 @@ bool OS::has_feature(const String &p_feature) {
 		return true;
 	}
 #endif // DEBUG_ENABLED
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #ifdef REAL_T_IS_DOUBLE
 	if (p_feature == "double") {
@@ -769,7 +769,7 @@ String OS::get_benchmark_file() {
 }
 
 void OS::benchmark_begin_measure(const String &p_context, const String &p_what) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Pair<String, String> mark_key(p_context, p_what);
 	ERR_FAIL_COND_MSG(benchmark_marks_from.has(mark_key), vformat("Benchmark key '%s:%s' already exists.", p_context, p_what));
 
@@ -777,7 +777,7 @@ void OS::benchmark_begin_measure(const String &p_context, const String &p_what) 
 #endif
 }
 void OS::benchmark_end_measure(const String &p_context, const String &p_what) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Pair<String, String> mark_key(p_context, p_what);
 	ERR_FAIL_COND_MSG(!benchmark_marks_from.has(mark_key), vformat("Benchmark key '%s:%s' doesn't exist.", p_context, p_what));
 
@@ -788,7 +788,7 @@ void OS::benchmark_end_measure(const String &p_context, const String &p_what) {
 }
 
 void OS::benchmark_dump() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (!use_benchmark) {
 		return;
 	}

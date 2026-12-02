@@ -216,7 +216,7 @@ void RetargetModifier3D::_reset_child_skeletons() {
 	child_skeletons.clear();
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void RetargetModifier3D::_force_update_child_skeletons() {
 	for (const RetargetInfo &E : child_skeletons) {
 		Skeleton3D *c = ObjectDB::get_instance<Skeleton3D>(E.skeleton_id);
@@ -227,7 +227,7 @@ void RetargetModifier3D::_force_update_child_skeletons() {
 		c->emit_signal(SceneStringName(skeleton_updated));
 	}
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 /// General functions
 

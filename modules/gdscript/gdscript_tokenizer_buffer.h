@@ -59,9 +59,9 @@ public:
 	int pending_indents = 0;
 	bool last_token_was_newline = false;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashMap<int, CommentData> dummy;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	static int _token_to_binary(const Token &p_token, Vector<uint8_t> &r_buffer, int p_start, HashMap<StringName, uint32_t> &r_identifiers_map, HashMap<Variant, uint32_t> &r_constants_map);
 	Token _binary_to_token(const uint8_t *p_buffer);
@@ -79,11 +79,11 @@ public:
 	virtual void pop_expression_indented_block() override; // For lambdas, or blocks inside expressions.
 	virtual bool is_text() override { return false; }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual const HashMap<int, CommentData> &get_comments() const override {
 		return dummy;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual Token scan() override;
 };

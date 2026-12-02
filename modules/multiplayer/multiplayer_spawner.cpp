@@ -36,7 +36,7 @@
 #include "core/object/class_db.h"
 #include "scene/main/multiplayer_api.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 /* This is editor only */
 bool MultiplayerSpawner::_set(const StringName &p_name, const Variant &p_value) {
 	if (p_name == "_spawnable_scene_count") {
@@ -104,7 +104,7 @@ void MultiplayerSpawner::add_spawnable_scene(const String &p_path) {
 		ERR_FAIL_COND(!ResourceLoader::exists(sc.path));
 	}
 	spawnable_scenes.push_back(sc);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
@@ -126,7 +126,7 @@ String MultiplayerSpawner::get_spawnable_scene(int p_idx) const {
 
 void MultiplayerSpawner::clear_spawnable_scenes() {
 	spawnable_scenes.clear();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
@@ -183,7 +183,7 @@ void MultiplayerSpawner::_bind_methods() {
 }
 
 void MultiplayerSpawner::_update_spawn_node() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}

@@ -518,7 +518,7 @@ void NavMap3D::_update_rvo_obstacles_tree_2d() {
 		real_t _obstacle_height = obstacle->get_height();
 
 		for (const Vector3 &_obstacle_vertex : _obstacle_vertices) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (_obstacle_vertex.y != 0) {
 				WARN_PRINT_ONCE("Y coordinates of static obstacle vertices are ignored. Please use obstacle position Y to change elevation of obstacle.");
 			}

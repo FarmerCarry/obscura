@@ -881,7 +881,7 @@ MaterialStorage::MaterialData::~MaterialData() {
 void MaterialStorage::MaterialData::update_textures(const HashMap<StringName, Variant> &p_parameters, const HashMap<StringName, HashMap<int, RID>> &p_default_textures, const Vector<ShaderCompiler::GeneratedCode::Texture> &p_texture_uniforms, RID *p_textures, bool p_use_linear_color, bool p_3d_material) {
 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	TextureStorage::Texture *roughness_detect_texture = nullptr;
 	RSE::TextureDetectRoughnessChannel roughness_channel = RSE::TEXTURE_DETECT_ROUGHNESS_R;
 	TextureStorage::Texture *normal_detect_texture = nullptr;
@@ -976,7 +976,7 @@ void MaterialStorage::MaterialData::update_textures(const HashMap<StringName, Va
 		if (textures.is_empty()) {
 			//check default usage
 			RID rd_texture = get_default_texture_id(p_texture_uniforms[i].type, p_texture_uniforms[i].hint);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (roughness_detect_texture && normal_detect_texture && !normal_detect_texture->path.is_empty()) {
 				roughness_detect_texture->detect_roughness_callback(roughness_detect_texture->detect_roughness_callback_ud, normal_detect_texture->path, roughness_channel);
 			}
@@ -1001,7 +1001,7 @@ void MaterialStorage::MaterialData::update_textures(const HashMap<StringName, Va
 					if (tex->streaming_state.is_valid()) {
 						material_feedback_textures.push_back(tex->streaming_state);
 					}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					if (tex->detect_3d_callback && p_3d_material) {
 						tex->detect_3d_callback(tex->detect_3d_callback_ud);
 					}
@@ -1016,7 +1016,7 @@ void MaterialStorage::MaterialData::update_textures(const HashMap<StringName, Va
 						roughness_detect_texture = tex;
 						roughness_channel = RSE::TextureDetectRoughnessChannel(p_texture_uniforms[i].hint - ShaderLanguage::ShaderNode::Uniform::HINT_ROUGHNESS_R);
 					}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 					if (tex->render_target) {
 						tex->render_target->was_used = true;
 						render_target_cache.push_back(tex->render_target);
@@ -1028,7 +1028,7 @@ void MaterialStorage::MaterialData::update_textures(const HashMap<StringName, Va
 					}
 					rd_texture = rd_default;
 				}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				if (roughness_detect_texture && normal_detect_texture && !normal_detect_texture->path.is_empty()) {
 					roughness_detect_texture->detect_roughness_callback(roughness_detect_texture->detect_roughness_callback_ud, normal_detect_texture->path, roughness_channel);
 				}

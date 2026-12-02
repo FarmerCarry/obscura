@@ -1060,14 +1060,14 @@ public:
 	String get_current_rendering_driver_name() const;
 	String get_current_rendering_method() const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 
 	RenderingServer();
 	virtual ~RenderingServer();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	typedef void (*SurfaceUpgradeCallback)();
 	void set_surface_upgrade_callback(SurfaceUpgradeCallback p_callback);
 	void set_warn_on_surface_upgrade(bool p_warn);
@@ -1091,7 +1091,7 @@ private:
 	TypedArray<Dictionary> _canvas_item_get_instance_shader_parameter_list(RID p_item) const;
 	TypedArray<Image> _bake_render_uv2(RID p_base, const TypedArray<RID> &p_material_overrides, const Size2i &p_image_size);
 	void _particles_set_trail_bind_poses(RID p_particles, const TypedArray<Transform3D> &p_bind_poses);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	SurfaceUpgradeCallback surface_upgrade_callback = nullptr;
 	bool warn_on_surface_upgrade = true;
 #endif

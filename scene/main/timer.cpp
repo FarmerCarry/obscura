@@ -37,7 +37,7 @@ void Timer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			if (autostart) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				if (is_part_of_edited_scene()) {
 					break;
 				}

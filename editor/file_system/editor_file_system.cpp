@@ -42,13 +42,11 @@
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/variant/variant_parser.h"
-#include "editor/doc/editor_help.h"
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
+#include "authoring/core/doc_registry.h"
+#include "authoring/core/script_class_registry.h"
 #include "editor/file_system/editor_paths.h"
-#include "editor/inspector/editor_resource_preview.h"
-#include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/settings/project_settings_editor.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/packed_scene.h"
 #include "servers/display/display_server.h"
@@ -312,7 +310,7 @@ void EditorFileSystem::_scan_for_uid_directory(const ScannedDirectory *p_scan_di
 }
 
 void EditorFileSystem::_first_scan_filesystem() {
-	EditorProgress ep = EditorProgress("first_scan_filesystem", TTR("Project initialization"), 5);
+	AuthoringProgress ep = AuthoringProgress("first_scan_filesystem", TTR("Project initialization"), 5);
 	HashSet<String> existing_class_names;
 	HashSet<String> extensions;
 
@@ -337,7 +335,9 @@ void EditorFileSystem::_first_scan_filesystem() {
 
 	// If a global class is found or removed, we sync global_script_class_cache.cfg with the ScriptServer
 	if (!existing_class_names.is_empty() || save_scripts) {
-		EditorNode::get_editor_data().script_class_save_global_classes();
+		if (ScriptClassRegistry::get_singleton()) {
+			ScriptClassRegistry::get_singleton()->script_class_save_global_classes();
+		}
 	}
 
 	// Processing extensions to add new extensions or remove invalid ones.
@@ -351,10 +351,7 @@ void EditorFileSystem::_first_scan_filesystem() {
 	// This is done after loading the global class names because autoloads and plugins can use
 	// global class names.
 	ep.step(TTR("Creating autoload scripts..."), 3, true);
-	ProjectSettingsEditor::get_singleton()->init_autoloads();
-
 	ep.step(TTR("Initializing plugins..."), 4, true);
-	EditorNode::get_singleton()->init_plugins();
 
 	ep.step(TTR("Starting file scan..."), 5, true);
 }
@@ -497,7 +494,7 @@ void EditorFileSystem::_scan_filesystem() {
 		d->remove(update_cache); // Bye bye update cache.
 	}
 
-	EditorProgressBG scan_progress("efs", "ScanFS", 1000);
+	AuthoringProgressBG scan_progress("efs", "ScanFS", 1000);
 	ScanProgress sp;
 	sp.hi = nb_files_total;
 	sp.progress = &scan_progress;
@@ -866,9 +863,9 @@ bool EditorFileSystem::_update_scan_actions() {
 	Vector<String> reimports;
 	Vector<String> reloads;
 
-	EditorProgress *ep = nullptr;
+	AuthoringProgress *ep = nullptr;
 	if (scan_actions.size() > 1) {
-		ep = memnew(EditorProgress("_update_scan_actions", TTR("Scanning actions..."), scan_actions.size()));
+		ep = memnew(AuthoringProgress("_update_scan_actions", TTR("Scanning actions..."), scan_actions.size()));
 	}
 
 	int step_count = 0;
@@ -1031,16 +1028,7 @@ bool EditorFileSystem::_update_scan_actions() {
 	memdelete(ep);
 
 	if (_scan_extensions()) {
-		//needs editor restart
-		//extensions also may provide filetypes to be imported, so they must run before importing
-		if (EditorNode::immediate_confirmation_dialog(TTR("Some extensions need the editor to restart to take effect."), first_scan ? TTR("Restart") : TTR("Save & Restart"), TTR("Continue"))) {
-			if (!first_scan) {
-				EditorNode::get_singleton()->save_all_scenes();
-			}
-			EditorNode::get_singleton()->restart_editor();
-			//do not import
-			return true;
-		}
+		AuthoringHost::add_warning(TTR("Some GDExtensions require restarting the authoring process to take effect."));
 	}
 
 	if (!reimports.is_empty()) {
@@ -1664,7 +1652,7 @@ int EditorFileSystem::_insert_actions_delete_files_directory(EditorFileSystemDir
 void EditorFileSystem::_thread_func_sources(void *_userdata) {
 	EditorFileSystem *efs = (EditorFileSystem *)_userdata;
 	if (efs->filesystem) {
-		EditorProgressBG pr("sources", TTR("ScanSources"), 1000);
+		AuthoringProgressBG pr("sources", TTR("ScanSources"), 1000);
 		ScanProgress sp;
 		sp.progress = &pr;
 		sp.hi = efs->nb_files_total;
@@ -1719,7 +1707,7 @@ void EditorFileSystem::scan_changes() {
 
 	if (!use_threads) {
 		if (filesystem) {
-			EditorProgressBG pr("sources", TTR("ScanSources"), 1000);
+			AuthoringProgressBG pr("sources", TTR("ScanSources"), 1000);
 			ScanProgress sp;
 			sp.progress = &pr;
 			sp.hi = nb_files_total;
@@ -1763,7 +1751,7 @@ void EditorFileSystem::_notification(int p_what) {
 
 		case NOTIFICATION_PROCESS: {
 			if (use_threads) {
-				/** This hack exists because of the EditorProgress nature
+				/** This hack exists because of the AuthoringProgress nature
 				 *  of processing events recursively. This needs to be rewritten
 				 *  at some point entirely, but in the meantime the following
 				 *  hack prevents deadlock on import.
@@ -2105,8 +2093,8 @@ EditorFileSystem::ScriptClassInfo EditorFileSystem::_get_global_script_class(con
 
 void EditorFileSystem::_update_file_icon_path(EditorFileSystemDirectory::FileInfo *file_info) {
 	String icon_path;
-	if (file_info->resource_script_class != StringName()) {
-		icon_path = EditorNode::get_editor_data().script_class_get_icon_path(file_info->resource_script_class);
+	if (file_info->resource_script_class != StringName() && ScriptClassRegistry::get_singleton()) {
+		icon_path = ScriptClassRegistry::get_singleton()->script_class_get_icon_path(file_info->resource_script_class);
 	} else if (file_info->class_info.icon_path.is_empty() && !file_info->deps.is_empty()) {
 		const String &script_dep = file_info->deps[0]; // Assuming the first dependency is a script.
 		const String &script_path = script_dep.contains("::") ? script_dep.get_slice("::", 2) : script_dep;
@@ -2127,12 +2115,7 @@ void EditorFileSystem::_update_file_icon_path(EditorFileSystemDirectory::FileInf
 		}
 	}
 
-	if (icon_path.is_empty() && !file_info->type.is_empty()) {
-		Ref<Texture2D> icon = EditorNode::get_singleton()->get_class_icon(file_info->type);
-		if (icon.is_valid()) {
-			icon_path = icon->get_path();
-		}
-	}
+	// Headless authoring build does not resolve editor theme class icons.
 
 	file_info->class_info.icon_path = icon_path;
 }
@@ -2162,13 +2145,13 @@ void EditorFileSystem::_update_script_classes() {
 	{
 		MutexLock update_script_lock(update_script_mutex);
 
-		EditorProgress *ep = nullptr;
+		AuthoringProgress *ep = nullptr;
 		if (update_script_paths.size() > 1) {
 			if (MessageQueue::get_singleton()->is_flushing()) {
 				// Use background progress when message queue is flushing.
-				ep = memnew(EditorProgress("update_scripts_classes", TTR("Registering global classes..."), update_script_paths.size(), false, true));
+				ep = memnew(AuthoringProgress("update_scripts_classes", TTR("Registering global classes..."), update_script_paths.size(), false, true));
 			} else {
-				ep = memnew(EditorProgress("update_scripts_classes", TTR("Registering global classes..."), update_script_paths.size()));
+				ep = memnew(AuthoringProgress("update_scripts_classes", TTR("Registering global classes..."), update_script_paths.size()));
 			}
 		}
 
@@ -2185,7 +2168,9 @@ void EditorFileSystem::_update_script_classes() {
 		update_script_paths.clear();
 	}
 
-	EditorNode::get_editor_data().script_class_save_global_classes();
+	if (ScriptClassRegistry::get_singleton()) {
+		ScriptClassRegistry::get_singleton()->script_class_save_global_classes();
+	}
 
 	emit_signal("script_classes_updated");
 
@@ -2205,13 +2190,13 @@ void EditorFileSystem::_update_script_documentation() {
 
 	MutexLock update_script_lock(update_script_mutex);
 
-	EditorProgress *ep = nullptr;
+	AuthoringProgress *ep = nullptr;
 	if (update_script_paths_documentation.size() > 1) {
 		if (MessageQueue::get_singleton()->is_flushing()) {
 			// Use background progress when message queue is flushing.
-			ep = memnew(EditorProgress("update_script_paths_documentation", TTR("Updating scripts documentation"), update_script_paths_documentation.size(), false, true));
+			ep = memnew(AuthoringProgress("update_script_paths_documentation", TTR("Updating scripts documentation"), update_script_paths_documentation.size(), false, true));
 		} else {
-			ep = memnew(EditorProgress("update_script_paths_documentation", TTR("Updating scripts documentation"), update_script_paths_documentation.size()));
+			ep = memnew(AuthoringProgress("update_script_paths_documentation", TTR("Updating scripts documentation"), update_script_paths_documentation.size()));
 		}
 	}
 
@@ -2222,7 +2207,7 @@ void EditorFileSystem::_update_script_documentation() {
 
 		if (!efd || index < 0) {
 			// The file was removed
-			EditorHelp::remove_script_doc_by_path(path);
+			DocRegistry::remove_script_doc_by_path(path);
 			continue;
 		}
 
@@ -2236,11 +2221,7 @@ void EditorFileSystem::_update_script_documentation() {
 						Ref<Script> scr = sub_resource;
 						if (scr.is_valid()) {
 							for (const DocData::ClassDoc &cd : scr->get_documentation()) {
-								EditorHelp::add_doc(cd);
-								if (!first_scan) {
-									// Update the documentation in the Script Editor if it is open.
-									ScriptEditor::get_singleton()->update_doc(cd.name);
-								}
+								DocRegistry::add_doc(cd);
 							}
 						}
 					}
@@ -2263,11 +2244,7 @@ void EditorFileSystem::_update_script_documentation() {
 					scr->reload_from_file();
 				}
 				for (const DocData::ClassDoc &cd : scr->get_documentation()) {
-					EditorHelp::add_doc(cd);
-					if (!first_scan) {
-						// Update the documentation in the Script Editor if it is open.
-						ScriptEditor::get_singleton()->update_doc(cd.name);
-					}
+					DocRegistry::add_doc(cd);
 				}
 			}
 		}
@@ -2293,10 +2270,7 @@ bool EditorFileSystem::_should_reload_script(const String &p_path) {
 		return false;
 	}
 
-	// Scripts are reloaded via the script editor if they are currently opened.
-	if (ScriptEditor::get_singleton()->get_open_scripts().has(scr)) {
-		return false;
-	}
+	// Zero-GUI authoring mode has no open ScriptEditor tabs.
 
 	return true;
 }
@@ -2305,10 +2279,8 @@ void EditorFileSystem::_process_update_pending() {
 	_update_script_classes();
 	// Parse documentation second, as it requires the class names to be loaded
 	// because _update_script_documentation loads the scripts completely.
-	if (!EditorNode::is_cmdline_mode()) {
-		_update_script_documentation();
-		_update_pending_scene_groups();
-	}
+	_update_script_documentation();
+	_update_pending_scene_groups();
 }
 
 void EditorFileSystem::_queue_update_script_class(const String &p_path, const ScriptClassInfoUpdate &p_script_update) {
@@ -2323,9 +2295,9 @@ void EditorFileSystem::_update_scene_groups() {
 		return;
 	}
 
-	EditorProgress *ep = nullptr;
+	AuthoringProgress *ep = nullptr;
 	if (update_scene_paths.size() > 20) {
-		ep = memnew(EditorProgress("update_scene_groups", TTR("Updating Scene Groups"), update_scene_paths.size()));
+		ep = memnew(AuthoringProgress("update_scene_groups", TTR("Updating Scene Groups"), update_scene_paths.size()));
 	}
 	int step_count = 0;
 
@@ -2507,7 +2479,7 @@ void EditorFileSystem::update_files(const Vector<String> &p_script_paths) {
 			}
 
 			// Update preview
-			EditorResourcePreview::get_singleton()->check_for_invalidation(file);
+			// Headless authoring mode has no EditorResourcePreview.
 
 			if (ClassDB::is_parent_class(fi->type, SNAME("Script"))) {
 				_queue_update_script_class(file, ScriptClassInfoUpdate::from_file_info(fi));
@@ -2580,8 +2552,10 @@ void EditorFileSystem::_register_global_class_script(const String &p_search_path
 	}
 
 	ScriptServer::add_global_class(p_script_update.name, p_script_update.extends, lang, p_target_path, p_script_update.is_abstract, p_script_update.is_tool);
-	EditorNode::get_editor_data().script_class_set_icon_path(p_script_update.name, p_script_update.icon_path);
-	EditorNode::get_editor_data().script_class_set_name(p_target_path, p_script_update.name);
+	if (ScriptClassRegistry::get_singleton()) {
+		ScriptClassRegistry::get_singleton()->script_class_set_icon_path(p_script_update.name, p_script_update.icon_path);
+		ScriptClassRegistry::get_singleton()->script_class_set_name(p_target_path, p_script_update.name);
+	}
 }
 
 void EditorFileSystem::register_global_class_script(const String &p_search_path, const String &p_target_path) {
@@ -2623,7 +2597,7 @@ Error EditorFileSystem::_reimport_group(const String &p_group_file, const Vector
 		ERR_CONTINUE(file_importer_name.is_empty());
 
 		if (!importer_name.is_empty() && importer_name != file_importer_name) {
-			EditorNode::get_singleton()->show_warning(vformat(TTR("There are multiple importers for different types pointing to file %s, import aborted"), p_group_file));
+			AuthoringHost::add_warning(vformat(TTR("There are multiple importers for different types pointing to file %s, import aborted"), p_group_file));
 			ERR_FAIL_V(ERR_FILE_CORRUPT);
 		}
 
@@ -2797,7 +2771,7 @@ Error EditorFileSystem::_reimport_group(const String &p_group_file, const Vector
 			}
 		}
 
-		EditorResourcePreview::get_singleton()->check_for_invalidation(file);
+		// Headless authoring mode has no EditorResourcePreview.
 	}
 
 	return err;
@@ -2878,7 +2852,7 @@ Error EditorFileSystem::_reimport_file(const String &p_file, const HashMap<Strin
 			fs->files[cpos]->deps.clear();
 			fs->files[cpos]->type = "";
 			fs->files[cpos]->import_valid = false;
-			EditorResourcePreview::get_singleton()->check_for_invalidation(p_file);
+			// Headless authoring mode has no EditorResourcePreview.
 		}
 		return OK;
 	}
@@ -3083,7 +3057,7 @@ Error EditorFileSystem::_reimport_file(const String &p_file, const HashMap<Strin
 		}
 	}
 
-	EditorResourcePreview::get_singleton()->check_for_invalidation(p_file);
+	// Headless authoring mode has no EditorResourcePreview.
 
 	print_verbose(vformat("EditorFileSystem: \"%s\" import took %d ms.", p_file, OS::get_singleton()->get_ticks_msec() - start_time));
 
@@ -3170,7 +3144,7 @@ Error EditorFileSystem::_copy_file(const String &p_from, const String &p_to) {
 
 			if (edited) {
 				// Save cached resources to prevent changes from being lost and to prevent discrepancies.
-				EditorNode::get_singleton()->save_resource(res);
+				ResourceSaver::save(res);
 			}
 		}
 		if (err == OK && res.is_valid()) {
@@ -3248,17 +3222,15 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 
 	Vector<String> reloads;
 
-	EditorProgress *ep = memnew(EditorProgress("reimport", TTR("(Re)Importing Assets"), p_files.size()));
+	AuthoringProgress *ep = memnew(AuthoringProgress("reimport", TTR("(Re)Importing Assets"), p_files.size()));
 
 	// The method reimport_files runs on the main thread, and if VSync is enabled
 	// or Update Continuously is disabled, Main::Iteration takes longer each frame.
-	// Each EditorProgress::step can trigger a redraw, and when there are many files to import,
+	// Each AuthoringProgress::step can trigger a redraw, and when there are many files to import,
 	// this could lead to a slow import process, especially when the editor is unfocused.
 	// Temporarily disabling VSync and low_processor_usage_mode while reimporting fixes this.
 	const bool old_low_processor_usage_mode = OS::get_singleton()->is_in_low_processor_usage_mode();
-	const DisplayServerEnums::VSyncMode old_vsync_mode = DisplayServer::get_singleton()->window_get_vsync_mode(DisplayServerEnums::MAIN_WINDOW_ID);
 	OS::get_singleton()->set_low_processor_usage_mode(false);
-	DisplayServer::get_singleton()->window_set_vsync_mode(DisplayServerEnums::VSyncMode::VSYNC_DISABLED);
 
 	Vector<ImportFile> reimport_files;
 
@@ -3413,13 +3385,11 @@ void EditorFileSystem::reimport_files(const Vector<String> &p_files) {
 
 	_process_update_pending();
 
-	// Revert to previous values to restore editor settings for VSync and Update Continuously.
 	OS::get_singleton()->set_low_processor_usage_mode(old_low_processor_usage_mode);
-	DisplayServer::get_singleton()->window_set_vsync_mode(old_vsync_mode);
 
 	importing = false;
 
-	ep = memnew(EditorProgress("reimport", TTR("(Re)Importing Assets"), p_files.size()));
+	ep = memnew(AuthoringProgress("reimport", TTR("(Re)Importing Assets"), p_files.size()));
 	ep->step(TTR("Executing post-reimport operations..."), 0, true);
 	if (!is_scanning()) {
 		emit_signal(SNAME("filesystem_changed"));
@@ -3605,9 +3575,9 @@ Error EditorFileSystem::copy_directory(const String &p_from, const String &p_to)
 
 	// Copy the files themselves
 	if (success) {
-		EditorProgress *ep = nullptr;
+		AuthoringProgress *ep = nullptr;
 		if (files.size() > 10) {
-			ep = memnew(EditorProgress("copy_directory", TTR("Copying files..."), files.size()));
+			ep = memnew(AuthoringProgress("copy_directory", TTR("Copying files..."), files.size()));
 		}
 		int i = 0;
 		for (const KeyValue<String, String> &tuple : files) {
@@ -3623,9 +3593,9 @@ Error EditorFileSystem::copy_directory(const String &p_from, const String &p_to)
 
 	// Now remap any internal dependencies (within the folder) to use the new files.
 	if (success) {
-		EditorProgress *ep = nullptr;
+		AuthoringProgress *ep = nullptr;
 		if (files.size() > 10) {
-			ep = memnew(EditorProgress("copy_directory", TTR("Remapping dependencies..."), files.size()));
+			ep = memnew(AuthoringProgress("copy_directory", TTR("Remapping dependencies..."), files.size()));
 		}
 		int i = 0;
 		for (const KeyValue<String, String> &tuple : files) {

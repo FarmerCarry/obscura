@@ -56,7 +56,7 @@ void AudioStreamInteractive::set_clip_count(int p_count) {
 		version++;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	stream_name_cache = "";
 	if (p_count < clip_count) {
 		for (int i = 0; i < clip_count; i++) {
@@ -118,7 +118,7 @@ void AudioStreamInteractive::set_clip_stream(int p_clip, const Ref<AudioStream> 
 	}
 	clips[p_clip].stream = p_stream;
 	AudioServer::get_singleton()->unlock();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		if (clips[p_clip].name == StringName() && p_stream.is_valid()) {
 			String n;
@@ -136,7 +136,7 @@ void AudioStreamInteractive::set_clip_stream(int p_clip, const Ref<AudioStream> 
 	}
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	stream_name_cache = "";
 	notify_property_list_changed(); // Hints change if stream changes.
 	emit_signal(SNAME("parameter_list_changed"));
@@ -308,7 +308,7 @@ bool AudioStreamInteractive::is_transition_holding_previous(int p_from_clip, int
 	return transition_map[tk].hold_previous;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 PackedStringArray AudioStreamInteractive::_get_linked_undo_properties(const String &p_property, const Variant &p_new_value) const {
 	PackedStringArray ret;
@@ -421,14 +421,14 @@ void AudioStreamInteractive::_validate_property(PropertyInfo &r_property) const 
 	String prop = r_property.name;
 
 	if (Engine::get_singleton()->is_editor_hint() && prop == "switch_to") {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		r_property.hint_string = _get_streams_hint();
 #endif
 		return;
 	}
 
 	if (Engine::get_singleton()->is_editor_hint() && prop == "initial_clip") {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (get_clip_count() == 0) {
 			// Hide property since there's no clip to choose from.
 			r_property.usage = PROPERTY_USAGE_NO_EDITOR;
@@ -443,7 +443,7 @@ void AudioStreamInteractive::_validate_property(PropertyInfo &r_property) const 
 			if (clips[clip].auto_advance != AUTO_ADVANCE_ENABLED) {
 				r_property.usage = PROPERTY_USAGE_NONE;
 			} else if (Engine::get_singleton()->is_editor_hint()) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				r_property.hint_string = _get_streams_hint();
 #endif
 			}
@@ -461,7 +461,7 @@ void AudioStreamInteractive::get_parameter_list(List<Parameter> *r_parameters) {
 }
 
 void AudioStreamInteractive::_bind_methods() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ClassDB::bind_method(D_METHOD("_get_linked_undo_properties", "for_property", "for_value"), &AudioStreamInteractive::_get_linked_undo_properties);
 	ClassDB::bind_method(D_METHOD("_inspector_array_swap_clip", "a", "b"), &AudioStreamInteractive::_inspector_array_swap_clip);
 #endif

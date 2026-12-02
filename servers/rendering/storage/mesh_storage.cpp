@@ -102,7 +102,7 @@ void RendererMeshStorage::multimesh_instance_set_transform(RID p_multimesh, int 
 
 		_multimesh_add_to_interpolation_lists(p_multimesh, *mmi);
 
-#if defined(DEBUG_ENABLED) && defined(TOOLS_ENABLED)
+#if defined(DEBUG_ENABLED) && defined(AUTHORING_ENABLED)
 		if (!Engine::get_singleton()->is_in_physics_frame()) {
 			PHYSICS_INTERPOLATION_WARNING("MultiMesh interpolation is being triggered from outside physics process, this might lead to issues");
 		}
@@ -137,7 +137,7 @@ void RendererMeshStorage::multimesh_instance_set_transform_2d(RID p_multimesh, i
 
 		_multimesh_add_to_interpolation_lists(p_multimesh, *mmi);
 
-#if defined(DEBUG_ENABLED) && defined(TOOLS_ENABLED)
+#if defined(DEBUG_ENABLED) && defined(AUTHORING_ENABLED)
 		if (!Engine::get_singleton()->is_in_physics_frame()) {
 			PHYSICS_INTERPOLATION_WARNING("MultiMesh interpolation is being triggered from outside physics process, this might lead to issues");
 		}
@@ -239,7 +239,7 @@ void RendererMeshStorage::multimesh_set_buffer(RID p_multimesh, const Vector<flo
 		mmi->_data_curr = p_buffer;
 		_multimesh_add_to_interpolation_lists(p_multimesh, *mmi);
 
-#if defined(DEBUG_ENABLED) && defined(TOOLS_ENABLED)
+#if defined(DEBUG_ENABLED) && defined(AUTHORING_ENABLED)
 		if (!Engine::get_singleton()->is_in_physics_frame()) {
 			PHYSICS_INTERPOLATION_WARNING("MultiMesh interpolation is being triggered from outside physics process, this might lead to issues");
 		}
@@ -275,7 +275,7 @@ void RendererMeshStorage::multimesh_set_buffer_interpolated(RID p_multimesh, con
 		mmi->_data_curr = p_buffer;
 		_multimesh_add_to_interpolation_lists(p_multimesh, *mmi);
 
-#if defined(DEBUG_ENABLED) && defined(TOOLS_ENABLED)
+#if defined(DEBUG_ENABLED) && defined(AUTHORING_ENABLED)
 		if (!Engine::get_singleton()->is_in_physics_frame()) {
 			PHYSICS_INTERPOLATION_WARNING("MultiMesh interpolation is being triggered from outside physics process, this might lead to issues");
 		}

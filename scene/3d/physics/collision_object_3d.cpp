@@ -49,7 +49,7 @@ void CollisionObject3D::_notification(int p_what) {
 				}
 				_update_debug_shapes();
 			}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (Engine::get_singleton()->is_editor_hint()) {
 				set_notify_local_transform(true); // Used for warnings and only in editor.
 			}

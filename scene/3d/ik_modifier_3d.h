@@ -36,9 +36,9 @@ class IKModifier3D : public SkeletonModifier3D {
 	GDCLASS(IKModifier3D, SkeletonModifier3D);
 
 protected:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool saving = false;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	bool mutable_bone_axes = true;
 	Transform3D cached_space;
@@ -83,12 +83,12 @@ protected:
 	virtual void _make_simulation_dirty(int p_index);
 	virtual void _update_bone_axis(Skeleton3D *p_skeleton, int p_index);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool gizmo_dirty = false;
 	void _make_gizmo_dirty();
 	virtual void _update_mutable_info();
 	void _redraw_gizmo();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual void _process_modification(double p_delta) override;
 	virtual void _process_ik(Skeleton3D *p_skeleton, double p_delta);

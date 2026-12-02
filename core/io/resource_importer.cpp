@@ -128,7 +128,7 @@ Error ResourceFormatImporter::_get_path_and_type(const String &p_path, PathAndTy
 		return OK;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (r_path_and_type.metadata && !r_path_and_type.path.is_empty()) {
 		Dictionary meta = r_path_and_type.metadata;
 		if (meta.has("has_editor_variant")) {
@@ -156,7 +156,7 @@ Error ResourceFormatImporter::_get_path_and_type(const String &p_path, PathAndTy
 }
 
 Ref<Resource> ResourceFormatImporter::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// When loading a resource on startup, we use the load_on_startup callback,
 	// which executes the loading in the EditorFileSystem. It can reimport
 	// the resource and retry the load, allowing the resource to be loaded
@@ -190,7 +190,7 @@ Ref<Resource> ResourceFormatImporter::load_internal(const String &p_path, Error 
 
 	Ref<Resource> res = ResourceLoader::_load(pat.path, p_path, pat.type, p_cache_mode, r_error, p_use_sub_threads, r_progress);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (res.is_valid()) {
 		res->set_import_last_modified_time(res->get_last_modified_time()); //pass this, if used
 		res->set_import_path(pat.path);

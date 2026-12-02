@@ -86,7 +86,7 @@ String InputMap::suggest_actions(const StringName &p_action) const {
 	return error_message;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void InputMap::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	const String pf = p_function;
 	bool first_argument_is_action = false;

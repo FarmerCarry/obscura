@@ -231,7 +231,7 @@ Error StreamedTexture2D::_load_data(const String &p_path, const uint8_t p_mip_le
 	p_load_data.streaming_min = header.streaming_min;
 	p_load_data.streaming_max = header.streaming_max;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	p_load_data.request_normal = request_normal_callback && (header.flags & FORMAT_BIT_DETECT_NORMAL);
 	p_load_data.request_roughness = request_roughness_callback && (header.flags & FORMAT_BIT_DETECT_ROUGHNESS);
 #else
@@ -394,7 +394,7 @@ Error StreamedTexture2D::_load_internal(const String &p_path, bool p_load_settin
 #endif
 
 	if (p_load_settings) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (load_data.request_roughness) {
 			RS::get_singleton()->texture_set_detect_roughness_callback(texture, _requested_roughness, this);
 		} else {

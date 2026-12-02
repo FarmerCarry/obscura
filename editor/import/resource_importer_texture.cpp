@@ -36,9 +36,8 @@
 #include "core/os/os.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/import/resource_importer_texture_settings.h"
+#include "authoring/core/authoring_host.h"
 #include "editor/settings/editor_settings.h"
-#include "editor/themes/editor_scale.h"
-#include "editor/themes/editor_theme_manager.h"
 #include "scene/resources/compressed_texture.h"
 
 void ResourceImporterTexture::_texture_reimport_roughness(const Ref<CompressedTexture2D> &p_tex, const String &p_normal_path, RSE::TextureDetectRoughnessChannel p_channel) {
@@ -822,7 +821,7 @@ Error ResourceImporterTexture::import(ResourceUID::ID p_source_id, const String 
 	Ref<Image> editor_image;
 
 	if (use_editor_scale || convert_editor_colors) {
-		float editor_scale = use_editor_scale ? scale * EDSCALE : scale;
+		float editor_scale = use_editor_scale ? scale * AuthoringHost::get_scale() : scale;
 
 		int32_t editor_loader_flags = loader_flags;
 		if (convert_editor_colors) {
@@ -1004,11 +1003,11 @@ Error ResourceImporterTexture::import(ResourceUID::ID p_source_id, const String 
 		Dictionary editor_meta;
 
 		if (use_editor_scale) {
-			editor_meta["editor_scale"] = EDSCALE;
+			editor_meta["editor_scale"] = AuthoringHost::get_scale();
 		}
 
 		if (convert_editor_colors) {
-			editor_meta["editor_dark_theme"] = EditorThemeManager::is_dark_theme();
+			editor_meta["editor_dark_theme"] = false;
 		}
 
 		_save_editor_meta(editor_meta, p_save_path + ".editor.meta");
@@ -1064,11 +1063,11 @@ bool ResourceImporterTexture::are_import_settings_valid(const String &p_path, co
 		String editor_meta_path = imported_path.replace(".editor.ctex", ".editor.meta");
 		Dictionary editor_meta = _load_editor_meta(editor_meta_path);
 
-		if (editor_meta.has("editor_scale") && (float)editor_meta["editor_scale"] != EDSCALE) {
+		if (editor_meta.has("editor_scale") && (float)editor_meta["editor_scale"] != AuthoringHost::get_scale()) {
 			return false;
 		}
 
-		if (editor_meta.has("editor_dark_theme") && (bool)editor_meta["editor_dark_theme"] != EditorThemeManager::is_dark_theme()) {
+		if (editor_meta.has("editor_dark_theme") && (bool)editor_meta["editor_dark_theme"] != false) {
 			return false;
 		}
 	}

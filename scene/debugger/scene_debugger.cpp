@@ -133,7 +133,7 @@ void SceneDebugger::_handle_embed_input(const Ref<InputEvent> &p_event, const Di
 		"editor/suspend_resume_embedded_project",
 		"canvas_item_editor/select_mode",
 		"canvas_item_editor/pan_mode",
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		"canvas_item_editor/move_mode",
 		"canvas_item_editor/rotate_mode",
 		"canvas_item_editor/scale_mode",
@@ -154,7 +154,7 @@ void SceneDebugger::_handle_embed_input(const Ref<InputEvent> &p_event, const Di
 		return;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (RuntimeNodeSelect::get_singleton()->node_select_type == RuntimeNodeSelect::NODE_TYPE_NONE) {
 		return; // Ignore undo/redo actions in Input mode, as it can result in unwanted edits.
 	}
@@ -778,12 +778,12 @@ void SceneDebugger::_save_node(ObjectID id, const String &p_path) {
 	Node *node = ObjectDB::get_instance<Node>(id);
 	ERR_FAIL_NULL(node);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashMap<const Node *, Node *> duplimap;
 	Node *copy = node->duplicate_from_editor(duplimap);
 #else
 	Node *copy = node->duplicate();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	// Handle Unique Nodes.
 	for (int i = 0; i < copy->get_child_count(false); i++) {

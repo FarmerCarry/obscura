@@ -106,6 +106,10 @@
 
 #ifdef TOOLS_ENABLED
 #include "editor/openxr_editor_plugin.h"
+#elif defined(AUTHORING_ENABLED)
+#include "authoring/core/authoring_host.h"
+#include "editor/export/editor_export.h"
+#include "editor/openxr_export_plugin.h"
 #endif
 
 #ifdef ANDROID_ENABLED
@@ -146,7 +150,6 @@ static inline void _register_extension(OpenXRExtensionWrapper *p_extension, bool
 static void _editor_init() {
 	if (OpenXRAPI::openxr_is_enabled(false)) {
 		if (openxr_interaction_profile_metadata == nullptr) {
-			// If we didn't initialize our actionmap metadata at startup, we initialize it now.
 			openxr_interaction_profile_metadata = memnew(OpenXRInteractionProfileMetadata);
 			ERR_FAIL_NULL(openxr_interaction_profile_metadata);
 		}
@@ -154,6 +157,20 @@ static void _editor_init() {
 
 	OpenXREditorPlugin *openxr_plugin = memnew(OpenXREditorPlugin());
 	EditorNode::get_singleton()->add_editor_plugin(openxr_plugin);
+}
+#elif defined(AUTHORING_ENABLED)
+static void _authoring_init() {
+	if (OpenXRAPI::openxr_is_enabled(false)) {
+		if (openxr_interaction_profile_metadata == nullptr) {
+			openxr_interaction_profile_metadata = memnew(OpenXRInteractionProfileMetadata);
+			ERR_FAIL_NULL(openxr_interaction_profile_metadata);
+		}
+	}
+	if (EditorExport::get_singleton()) {
+		Ref<OpenXRExportPlugin> openxr_export_plugin;
+		openxr_export_plugin.instantiate();
+		EditorExport::get_singleton()->add_export_plugin(openxr_export_plugin);
+	}
 }
 #endif
 
@@ -256,8 +273,8 @@ void initialize_openxr_module(ModuleInitializationLevel p_level) {
 				const char *init_error_message =
 						"OpenXR was requested but failed to start.\n"
 						"HMD was not detected or a required feature was not supported.\n\n"
-#ifdef TOOLS_ENABLED
-						// Editor only message - this is useful for app developer, but not user
+#ifdef AUTHORING_ENABLED
+						// Authoring/editor only message - useful for app developer, not end user
 						"Check logged errors in debugger for more details.\n\n"
 #endif
 #ifdef WINDOWS_ENABLED
@@ -368,6 +385,10 @@ void initialize_openxr_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_VIRTUAL_CLASS(OpenXRBindingModifierEditor);
 
 		EditorNode::add_init_callback(_editor_init);
+	}
+#elif defined(AUTHORING_ENABLED)
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		AuthoringHost::add_init_callback(_authoring_init);
 	}
 #endif
 }

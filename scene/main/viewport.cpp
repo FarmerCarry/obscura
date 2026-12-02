@@ -1201,7 +1201,7 @@ bool Viewport::_set_size(const Size2i &p_size, const int p_view_count, const Siz
 	Rect2i limit = get_visible_rect();
 	for (int i = 0; i < gui.sub_windows.size(); ++i) {
 		Window *sw = gui.sub_windows[i].window;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (!is_part_of_edited_scene() && sw->is_part_of_edited_scene()) {
 			continue;
 		}

@@ -236,7 +236,7 @@ void OS_Web::file_access_close_callback(const String &p_file, int p_flags) {
 		return; // FS persistence is not working or we are not writing.
 	}
 	bool is_file_persistent = p_file.begins_with("/userfs");
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Hack for editor persistence (can we track).
 	is_file_persistent = is_file_persistent || p_file.begins_with("/home/web_user/");
 #endif
@@ -248,7 +248,7 @@ void OS_Web::file_access_close_callback(const String &p_file, int p_flags) {
 void OS_Web::dir_access_remove_callback(const String &p_file) {
 	OS_Web *os = OS_Web::get_singleton();
 	bool is_file_persistent = p_file.begins_with("/userfs");
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Hack for editor persistence (can we track).
 	is_file_persistent = is_file_persistent || p_file.begins_with("/home/web_user/");
 #endif

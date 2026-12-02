@@ -8,7 +8,17 @@ env_gdscript = env_modules.Clone()
 
 env_gdscript.add_source_files(env.modules_sources, "*.cpp")
 
-if env.editor_build:
+if env.authoring_build:
+    env_gdscript.add_source_files(
+        env.modules_sources,
+        [
+            "./editor/gdscript_docgen.cpp",
+            "./editor/gdscript_translation_parser_plugin.cpp",
+        ],
+    )
+    env_gdscript.Append(CPPDEFINES=["GDSCRIPT_NO_LSP"])
+    env.Append(CPPDEFINES=["GDSCRIPT_NO_LSP"])
+elif env.editor_build:
     env_gdscript.add_source_files(env.modules_sources, "./editor/*.cpp")
 
     SConscript("editor/script_templates/SCsub")

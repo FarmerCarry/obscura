@@ -57,7 +57,7 @@ bool AnimatableBody3D::is_sync_to_physics_enabled() const {
 }
 
 void AnimatableBody3D::_update_kinematic_motion() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
@@ -88,7 +88,7 @@ void AnimatableBody3D::_body_state_changed(PhysicsDirectBodyState3D *p_state) {
 }
 
 void AnimatableBody3D::_notification(int p_what) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}

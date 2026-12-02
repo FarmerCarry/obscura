@@ -36,9 +36,9 @@
 #include "core/variant/native_ptr.h"
 #include "core/variant/typed_array.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/object/editor_language.h"
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 class ScriptExtension : public Script {
 	GDCLASS(ScriptExtension, Script)
@@ -81,7 +81,7 @@ public:
 	GDVIRTUAL0RC_REQUIRED(StringName, _get_doc_class_name)
 	GDVIRTUAL0RC_REQUIRED(TypedArray<Dictionary>, _get_documentation)
 	GDVIRTUAL0RC(String, _get_class_icon_path)
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual StringName get_doc_class_name() const override {
 		StringName ret;
 		GDVIRTUAL_CALL(_get_doc_class_name, ret);
@@ -105,7 +105,7 @@ public:
 		GDVIRTUAL_CALL(_get_class_icon_path, ret);
 		return ret;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	EXBIND1RC(bool, has_method, const StringName &)
 	EXBIND1RC(bool, has_static_method, const StringName &)
@@ -289,7 +289,7 @@ public:
 
 	/* EDITOR FUNCTIONS */
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 private:
 	class EditorAdapter final : public EditorLanguage {
 		ScriptLanguageExtension *script_language = nullptr;
@@ -325,7 +325,7 @@ public:
 	virtual EditorLanguage *get_editor_language() override {
 		return editor_adapter;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	GDVIRTUAL0RC_REQUIRED(Vector<String>, _get_reserved_words)
 
@@ -392,7 +392,7 @@ public:
 
 	GDVIRTUAL6RC_REQUIRED(Dictionary, _validate, const String &, const String &, bool, bool, bool, bool)
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool validate(const String &p_script, const String &p_path = "", List<String> *r_functions = nullptr, List<EditorLanguage::ScriptError> *r_errors = nullptr, List<EditorLanguage::Warning> *r_warnings = nullptr, HashSet<int> *r_safe_lines = nullptr) const {
 		Dictionary ret;
 		GDVIRTUAL_CALL(_validate, p_script, p_path, r_functions != nullptr, r_errors != nullptr, r_warnings != nullptr, r_safe_lines != nullptr, ret);
@@ -465,7 +465,7 @@ public:
 	EXBIND0RC(bool, can_inherit_from_file)
 
 	GDVIRTUAL2RC_REQUIRED(int, _find_function, const String &, const String &)
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	int32_t find_function(const String &p_function, const String &p_code) {
 		int32_t ret = -1;
 		if (GDVIRTUAL_CALL(_find_function, p_function, p_code, ret)) {
@@ -473,7 +473,7 @@ public:
 		}
 		return -1;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	EXBIND3RC(String, make_function, const String &, const String &, const PackedStringArray &)
 	EXBIND0RC(bool, can_make_function)
@@ -492,7 +492,7 @@ public:
 
 	GDVIRTUAL3RC_REQUIRED(Dictionary, _complete_code, const String &, const String &, Object *)
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Error complete_code(const String &p_code, const String &p_path, Object *p_owner, List<EditorLanguage::CompletionOption> *r_options, bool &r_force, String &r_call_hint) {
 		Dictionary ret;
 		GDVIRTUAL_CALL(_complete_code, p_code, p_path, p_owner, ret);
@@ -528,11 +528,11 @@ public:
 
 		return result;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	GDVIRTUAL4RC_REQUIRED(Dictionary, _lookup_code, const String &, const String &, const String &, Object *)
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Error lookup_code(const String &p_code, const String &p_symbol, const String &p_path, Object *p_owner, EditorLanguage::LookupResult &r_result) {
 		Dictionary ret;
 		GDVIRTUAL_CALL(_lookup_code, p_code, p_symbol, p_path, p_owner, ret);
@@ -565,11 +565,11 @@ public:
 
 		return result;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	GDVIRTUAL3RC_REQUIRED(String, _auto_indent_code, const String &, int, int)
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void auto_indent_code(String &p_code, int p_from_line, int p_to_line) const {
 		String ret;
 		GDVIRTUAL_CALL(_auto_indent_code, p_code, p_from_line, p_to_line, ret);
@@ -817,7 +817,7 @@ public:
 			uint32_t pcount;
 			const GDExtensionPropertyInfo *pinfo = native_info->get_property_list_func(instance, &pcount);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (pcount > 0) {
 				if (native_info->get_class_category_func) {
 					GDExtensionPropertyInfo gdext_class_category;
@@ -831,7 +831,7 @@ public:
 					}
 				}
 			}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 			for (uint32_t i = 0; i < pcount; i++) {
 				r_list->push_back(PropertyInfo(pinfo[i]));

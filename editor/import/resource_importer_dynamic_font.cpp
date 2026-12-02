@@ -33,7 +33,6 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
-#include "editor/import/dynamic_font_import_settings.h"
 #include "scene/resources/font.h"
 #include "servers/text/text_server.h"
 
@@ -144,10 +143,9 @@ void ResourceImporterDynamicFont::get_import_options(const String &p_path, List<
 }
 
 bool ResourceImporterDynamicFont::has_advanced_options() const {
-	return true;
+	return false;
 }
 void ResourceImporterDynamicFont::show_advanced_options(const String &p_path) {
-	DynamicFontImportSettingsDialog::get_singleton()->open_settings(p_path);
 }
 
 Error ResourceImporterDynamicFont::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {

@@ -35,7 +35,7 @@
 
 #define HUGE_LENGTH 31540000 // 31540000 seconds mean 1 year... is it too long? It must be longer than any Animation length and Transition xfade time to prevent time inversion for AnimationNodeStateMachine.
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #define ENABLE_ACTIVITY_TRACKING
 #endif
 
@@ -240,7 +240,7 @@ public:
 
 	virtual bool has_filter() const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 
@@ -536,7 +536,7 @@ public:
 		return instance_map.getptr(p_path);
 	}
 
-#if TOOLS_ENABLED
+#if AUTHORING_ENABLED
 	// Used in situations where instance_map is not built.
 	// Intended for the editor, because its very slow.
 	Ref<AnimationNode> get_animation_node_by_path(const StringName &p_path) const {
@@ -572,7 +572,7 @@ public:
 
 	real_t get_connection_activity(const StringName &p_path, int p_connection) const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	String get_editor_error_message() const;
 #endif
 

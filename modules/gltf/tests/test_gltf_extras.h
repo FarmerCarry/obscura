@@ -32,7 +32,7 @@
 
 #include "test_gltf.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "../editor/editor_scene_importer_gltf.h"
 
@@ -169,4 +169,4 @@ TEST_CASE("[SceneTree][Node] GLTF test skeleton and bone export and import") {
 }
 } //namespace TestGltf
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

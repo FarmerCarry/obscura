@@ -168,7 +168,7 @@ private:
 	int64_t current_frame = 0;
 	int nodes_in_tree_count = 0;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Node *edited_scene_root = nullptr;
 #endif
 	struct UGCall {
@@ -447,7 +447,7 @@ public:
 
 	static SceneTree *get_singleton() { return singleton; }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 

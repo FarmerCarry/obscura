@@ -8187,7 +8187,7 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 		clean_app_name = clean_app_name.substr(0, 120 - version.length()).trim_suffix(".");
 		appname = "Godot." + clean_app_name + "." + version;
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 		// Set for exported projects only.
 		HKEY key;
 		if (RegOpenKeyW(HKEY_CURRENT_USER_LOCAL_SETTINGS, L"Software\\Microsoft\\Windows\\Shell\\MuiCache", &key) == ERROR_SUCCESS) {

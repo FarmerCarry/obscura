@@ -45,7 +45,7 @@ protected:
 	virtual void _process_modification(double p_delta) override;
 
 public:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual bool is_processed_on_saving() const override { return true; }
 #endif
 	virtual PackedStringArray get_configuration_warnings() const override;

@@ -125,7 +125,7 @@ private:
 
 	HashMap<String, Varying> varyings;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	HashMap<String, Variant> preview_params;
 #endif
 	List<Varying> varyings_list;

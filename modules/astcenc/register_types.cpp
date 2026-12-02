@@ -37,7 +37,7 @@ void initialize_astcenc_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	Image::_image_compress_astc_func = _compress_astc;
 #endif
 

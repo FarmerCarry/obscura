@@ -694,7 +694,7 @@ void OptionButton::set_disable_shortcuts(bool p_disabled) {
 	disable_shortcuts = p_disabled;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 PackedStringArray OptionButton::get_configuration_warnings() const {
 	PackedStringArray warnings = Button::get_configuration_warnings();
 	warnings.append_array(popup->get_configuration_warnings());

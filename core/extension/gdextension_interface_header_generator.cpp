@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "gdextension_interface_header_generator.h"
 
@@ -317,4 +317,4 @@ void GDExtensionInterfaceHeaderGenerator::write_interface(const Ref<FileAccess> 
 	p_fa->store_string("\n");
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

@@ -1585,7 +1585,7 @@ void Curve3D::_bake() const {
 	baked_cache_dirty = false;
 
 	if (points.is_empty()) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		points_in_cache.clear();
 #endif
 		baked_point_cache.clear();
@@ -1598,7 +1598,7 @@ void Curve3D::_bake() const {
 	}
 
 	if (points.size() == 1) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		points_in_cache.resize(1);
 		points_in_cache.set(0, 0);
 #endif
@@ -1628,7 +1628,7 @@ void Curve3D::_bake() const {
 
 		const int num_intervals = closed ? points.size() : points.size() - 1;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		points_in_cache.resize(closed ? (points.size() + 1) : points.size());
 		points_in_cache.set(0, 0);
 #endif
@@ -1638,7 +1638,7 @@ void Curve3D::_bake() const {
 		for (int i = 0; i < num_intervals; i++) {
 			pc++;
 			pc += midpoints[i].size();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			points_in_cache.set(i + 1, pc - 1);
 #endif
 		}
@@ -1898,7 +1898,7 @@ Basis Curve3D::_sample_posture(Interval p_interval, bool p_apply_tilt) const {
 	return twist * frame;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 // Get posture at a control point. Needed for Gizmo implementation.
 Basis Curve3D::get_point_baked_posture(int p_index, bool p_apply_tilt) const {
 	if (baked_cache_dirty) {

@@ -37,7 +37,7 @@
 #include "scene/theme/theme_db.h"
 #include "servers/display/display_server.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/config/project_settings.h"
 #endif
 
@@ -232,7 +232,7 @@ Popup::Popup() {
 Popup::~Popup() {
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 PackedStringArray PopupPanel::get_configuration_warnings() const {
 	PackedStringArray warnings = Popup::get_configuration_warnings();
 
@@ -382,7 +382,7 @@ void PopupPanel::_notification(int p_what) {
 
 			_update_child_rects();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			update_configuration_warnings();
 #endif
 		} break;
@@ -441,7 +441,7 @@ PopupPanel::PopupPanel() {
 	panel->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
 	add_child(panel, false, INTERNAL_MODE_FRONT);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp((Node *)this, &Node::update_configuration_warnings));
 #endif
 }

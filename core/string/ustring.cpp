@@ -5704,7 +5704,7 @@ Vector<uint8_t> String::to_multibyte_char_buffer(const String &p_encoding) const
 	return OS::get_singleton()->string_to_multibyte(p_encoding, *this);
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 /**
  * "Tools TRanslate". Performs string replacement for internationalization
  * within the editor. A translation context can optionally be specified to
@@ -5800,12 +5800,12 @@ String DTRN(const String &p_text, const String &p_text_plural, int p_n, const St
  */
 String RTR(const String &p_text, const String &p_context) {
 	if (TranslationServer::get_singleton()) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		String rtr = TranslationServer::get_singleton()->get_editor_domain()->translate(p_text, p_context);
 		if (!rtr.is_empty() && rtr != p_text) {
 			return rtr;
 		}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 		return TranslationServer::get_singleton()->translate(p_text, p_context);
 	}
 
@@ -5825,12 +5825,12 @@ String RTR(const String &p_text, const String &p_context) {
  */
 String RTRN(const String &p_text, const String &p_text_plural, int p_n, const String &p_context) {
 	if (TranslationServer::get_singleton()) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		String rtr = TranslationServer::get_singleton()->get_editor_domain()->translate_plural(p_text, p_text_plural, p_n, p_context);
 		if (!rtr.is_empty() && rtr != p_text && rtr != p_text_plural) {
 			return rtr;
 		}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 		return TranslationServer::get_singleton()->translate_plural(p_text, p_text_plural, p_n, p_context);
 	}
 

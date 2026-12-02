@@ -32,7 +32,7 @@
 
 #include "mono_gd/gd_mono.h"
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 #include "utils/path_utils.h"
 #endif
 
@@ -40,11 +40,11 @@
 #include "core/io/dir_access.h"
 #include "core/os/os.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/file_system/editor_paths.h"
 #endif
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 #include "core/config/engine.h"
 #ifndef ANDROID_ENABLED
 #include "core/io/file_access.h"
@@ -54,7 +54,7 @@
 namespace GodotSharpDirs {
 
 String _get_expected_build_config() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	return "Debug";
 #else
 
@@ -68,7 +68,7 @@ String _get_expected_build_config() {
 }
 
 String _get_mono_user_dir() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (EditorPaths::get_singleton()) {
 		return EditorPaths::get_singleton()->get_data_dir().path_join("mono");
 	} else {
@@ -100,7 +100,7 @@ String _get_mono_user_dir() {
 #endif
 }
 
-#if !TOOLS_ENABLED
+#if !AUTHORING_ENABLED
 // This should be the equivalent of GodotTools.Utils.OS.PlatformNameMap.
 static const char *platform_name_map[][2] = {
 	{ "Windows", "windows" },
@@ -137,7 +137,7 @@ public:
 	String mono_user_dir;
 	String api_assemblies_dir;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	String build_logs_dir;
 	String data_editor_tools_dir;
 #endif
@@ -161,7 +161,7 @@ private:
 		String res_dir = OS::get_singleton()->get_bundle_resource_dir();
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		String data_dir_root = exe_dir.path_join("GodotSharp");
 		data_editor_tools_dir = data_dir_root.path_join("Tools");
 		String api_assemblies_base_dir = data_dir_root.path_join("Api");
@@ -256,7 +256,7 @@ String get_mono_user_dir() {
 	return _GodotSharpDirs::get_singleton().mono_user_dir;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 String get_build_logs_dir() {
 	return _GodotSharpDirs::get_singleton().build_logs_dir;
 }

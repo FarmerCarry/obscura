@@ -757,7 +757,7 @@ struct FileNoCaseComparator {
 
 // Tool translate (TTR and variants) for the editor UI,
 // and doc translate for the class reference (DTR).
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 // Gets parsed.
 String TTR(const String &p_text, const String &p_context = "");
 String TTRN(const String &p_text, const String &p_text_plural, int p_n, const String &p_context = "");

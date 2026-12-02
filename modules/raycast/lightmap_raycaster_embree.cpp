@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "lightmap_raycaster_embree.h"
 
@@ -194,4 +194,4 @@ LightmapRaycasterEmbree::~LightmapRaycasterEmbree() {
 	}
 }
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

@@ -136,7 +136,7 @@ void CollisionPolygon2D::_notification(int p_what) {
 			}
 
 			if (polygon.size() > 2) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				if (build_mode == BUILD_SOLIDS) {
 					Vector<Vector<Vector2>> decomp = _decompose_in_convex();
 

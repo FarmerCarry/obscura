@@ -55,7 +55,7 @@
 
 #define PACKED_SCENE_VERSION 3
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 SceneState::InstantiationWarningNotify SceneState::instantiation_warn_notify = nullptr;
 #endif
 
@@ -338,7 +338,7 @@ Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNo
 					ERR_FAIL_NULL_V_MSG(node, nullptr, vformat("Failed to load scene dependency: \"%s\". Make sure the required scene is valid.", sdata->get_path()));
 				} else if (ResourceLoader::is_creating_missing_resources_if_class_unavailable_enabled()) {
 					missing_node = memnew(MissingNode);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					if (res.is_valid()) {
 						missing_node->set_original_scene(res->get_meta("__load_path__", ""));
 					}
@@ -480,7 +480,7 @@ Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNo
 							node->get_script_instance()->get_property_state(old_state);
 						}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 						const Ref<Script> value_as_script = props[nprops[j].value];
 						// It is possible that the user changed an existing script to abstract after it was attached to a node.
 						// When this happens, the user needs to fix it. See https://github.com/godotengine/godot/issues/109171
@@ -497,7 +497,7 @@ Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNo
 						}
 #else
 						node->set_script(props[nprops[j].value]);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 						//restore old state for new script, if exists
 						for (const Pair<StringName, Variant> &E : old_state) {
@@ -592,7 +592,7 @@ Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNo
 				if (i > 0) {
 					if (parent) {
 						bool pending_add = true;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 						if (Engine::get_singleton()->is_editor_hint()) {
 							Node *existing = parent->_get_child_by_name(snames[n.name]);
 							if (existing) {
@@ -1634,7 +1634,7 @@ Variant SceneState::get_property_value(int p_node, const StringName &p_property,
 		}
 
 #ifndef DISABLE_DEPRECATED
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		// Compatibility: In 4.5 and earlier, AnimationMixer used a single "libraries" Dictionary property.
 		// In 4.6+, each library is stored as a separate "libraries/<name>" property.
 		// If we're looking for "libraries/<name>" and didn't find it, check the old format.
@@ -1660,7 +1660,7 @@ Variant SceneState::get_property_value(int p_node, const StringName &p_property,
 				}
 			}
 		}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 #endif // DISABLE_DEPRECATED
 	}
 
@@ -2587,7 +2587,7 @@ Node *PackedScene::instantiate(GenEditState p_edit_state) const {
 }
 
 Node *PackedScene::_instantiate(GenEditState p_edit_state, LocalVector<SceneState::DeferredNodePathProperties> *r_parent_deferred_node_paths) const {
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 	ERR_FAIL_COND_V_MSG(p_edit_state != GEN_EDIT_STATE_DISABLED, nullptr, "Edit state is only for editors, does not work without tools compiled.");
 #endif
 
@@ -2612,7 +2612,7 @@ Node *PackedScene::_instantiate(GenEditState p_edit_state, LocalVector<SceneStat
 void PackedScene::replace_state(Ref<SceneState> p_by) {
 	state = p_by;
 	state->set_path(get_path());
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	state->set_last_modified_time(get_last_modified_time());
 #endif
 }
@@ -2620,12 +2620,12 @@ void PackedScene::replace_state(Ref<SceneState> p_by) {
 void PackedScene::recreate_state() {
 	state.instantiate();
 	state->set_path(get_path());
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	state->set_last_modified_time(get_last_modified_time());
 #endif
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 HashSet<StringName> PackedScene::get_scene_groups(const String &p_path) {
 	{
 		Ref<PackedScene> packed_scene = ResourceCache::get_ref(p_path);

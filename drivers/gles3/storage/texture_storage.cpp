@@ -1311,7 +1311,7 @@ void TextureStorage::texture_2d_update(RID p_texture, const Ref<Image> &p_image,
 	ERR_FAIL_NULL(tex);
 	GLES3::Utilities::get_singleton()->texture_resize_data(tex->tex_id, tex->total_data_size);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	tex->image_cache_2d.unref();
 #endif
 }
@@ -1553,7 +1553,7 @@ Ref<Image> TextureStorage::texture_2d_get(RID p_texture) const {
 	Texture *texture = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL_V(texture, Ref<Image>());
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (texture->image_cache_2d.is_valid() && !texture->is_render_target) {
 		return texture->image_cache_2d;
 	}
@@ -1668,7 +1668,7 @@ Ref<Image> TextureStorage::texture_2d_get(RID p_texture) const {
 	}
 #endif // GLES_API_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint() && !texture->is_render_target) {
 		texture->image_cache_2d = image;
 	}
@@ -1794,7 +1794,7 @@ Vector<Ref<Image>> TextureStorage::texture_3d_get(RID p_texture) const {
 	ERR_FAIL_NULL_V(texture, Vector<Ref<Image>>());
 	ERR_FAIL_COND_V(texture->type != Texture::TYPE_3D, Vector<Ref<Image>>());
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (!texture->image_cache_3d.is_empty() && !texture->is_render_target) {
 		return texture->image_cache_3d;
 	}
@@ -1830,7 +1830,7 @@ Vector<Ref<Image>> TextureStorage::texture_3d_get(RID p_texture) const {
 	glDeleteTextures(1, &temp_color_texture);
 	glDeleteFramebuffers(1, &temp_framebuffer);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint() && !texture->is_render_target) {
 		texture->image_cache_3d = ret;
 	}
@@ -2204,7 +2204,7 @@ void TextureStorage::_texture_set_3d_data(RID p_texture, const Vector<Ref<Image>
 	texture->total_data_size = all_data_size;
 	texture->mipmaps = mipmap_level + 1;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint() && !texture->is_render_target) {
 		texture->image_cache_3d = images;
 	}

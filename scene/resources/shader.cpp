@@ -40,9 +40,9 @@
 #include "servers/rendering/shader_language.h"
 #include "servers/rendering/shader_preprocessor.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/string/regex.h"
-#include "editor/doc/editor_help.h"
+#include "authoring/core/doc_registry.h"
 #endif
 
 Shader::Mode Shader::get_mode() const {
@@ -154,7 +154,7 @@ void Shader::get_shader_uniform_list(List<PropertyInfo> *p_params, bool p_get_gr
 	List<PropertyInfo> local;
 	RenderingServer::get_singleton()->get_shader_parameter_list(shader_rid, &local);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	DocData::ClassDoc class_doc;
 	bool generate_doc = Engine::get_singleton()->is_editor_hint() && !get_path().is_empty();
 	if (generate_doc) {
@@ -179,7 +179,7 @@ void Shader::get_shader_uniform_list(List<PropertyInfo> *p_params, bool p_get_gr
 			if (pi.type == Variant::RID) {
 				pi.type = Variant::OBJECT;
 			}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (generate_doc) {
 				DocData::PropertyDoc prop_doc;
 				prop_doc.name = "shader_parameter/" + pi.name;
@@ -201,9 +201,9 @@ void Shader::get_shader_uniform_list(List<PropertyInfo> *p_params, bool p_get_gr
 			p_params->push_back(pi);
 		}
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (generate_doc && class_doc.properties.size() > 0) {
-		EditorHelp::add_doc(class_doc);
+		DocRegistry::add_doc(class_doc);
 	}
 #endif
 }

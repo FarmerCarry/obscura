@@ -468,7 +468,7 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
 						return codegen.add_constant(res);
 					}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					if (GDScriptLanguage::get_singleton()->get_named_globals_map().has(identifier)) {
 						GDScriptCodeGenerator::Address global = codegen.add_temporary(); // TODO: Get type.
 						gen->write_store_named_global(global, identifier);
@@ -2917,7 +2917,7 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 					p_script->members.insert(name);
 				}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 				if (variable->initializer != nullptr && variable->initializer->is_constant) {
 					p_script->member_default_values[name] = variable->initializer->reduced_value;
 					GDScriptCompiler::convert_to_initializer_type(p_script->member_default_values[name], variable);

@@ -284,7 +284,7 @@ class Curve3D : public Resource {
 	PropertyListHelper property_helper;
 
 	LocalVector<Point> points;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// For Path3DGizmo.
 	mutable Vector<size_t> points_in_cache;
 #endif
@@ -338,7 +338,7 @@ protected:
 	static void _bind_methods();
 
 public:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// For Path3DGizmo.
 	Basis get_point_baked_posture(int p_index, bool p_apply_tilt = false) const;
 #endif

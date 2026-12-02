@@ -40,7 +40,7 @@
 #include "wsl_peer.h"
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/editor_debugger_server_websocket.h"
 #endif
 
@@ -48,12 +48,12 @@
 #include "core/error/error_macros.h"
 #include "core/object/class_db.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/debugger/editor_debugger_server.h"
-#include "editor/editor_node.h"
+#include "authoring/core/authoring_host.h"
 #endif
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 static void _editor_init_callback() {
 	EditorDebuggerServer::register_protocol_handler("ws://", EditorDebuggerServerWebSocket::create);
 }
@@ -74,9 +74,9 @@ void initialize_websocket_module(ModuleInitializationLevel p_level) {
 		EngineDebugger::register_uri_handler("wss://", RemoteDebuggerPeerWebSocket::create);
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
-		EditorNode::add_init_callback(&_editor_init_callback);
+		AuthoringHost::add_init_callback(&_editor_init_callback);
 	}
 #endif
 }

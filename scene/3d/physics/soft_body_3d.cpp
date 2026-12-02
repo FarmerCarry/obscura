@@ -463,7 +463,7 @@ void SoftBody3D::_draw_soft_mesh() {
 }
 
 void SoftBody3D::_prepare_physics_server() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
 		if (mesh.is_valid()) {
 			PhysicsServer3D::get_singleton()->soft_body_set_mesh(physics_rid, mesh->get_rid());

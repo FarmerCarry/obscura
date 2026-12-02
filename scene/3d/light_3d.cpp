@@ -305,7 +305,7 @@ void Light3D::_update_visibility() {
 
 	bool editor_ok = true;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (editor_only) {
 		if (!Engine::get_singleton()->is_editor_hint()) {
 			editor_ok = false;

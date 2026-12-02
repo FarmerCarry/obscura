@@ -47,14 +47,13 @@
 #include "extensions/physics/gltf_physics_shape.h"
 #endif // PHYSICS_3D_DISABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "editor/editor_import_blend_runner.h"
-#include "editor/editor_scene_exporter_gltf_plugin.h"
 #include "editor/editor_scene_importer_blend.h"
 #include "editor/editor_scene_importer_gltf.h"
 //
+#include "authoring/core/authoring_host.h"
 #include "core/config/project_settings.h"
-#include "editor/editor_node.h"
 #include "editor/settings/editor_settings.h"
 
 static void _editor_init() {
@@ -64,8 +63,8 @@ static void _editor_init() {
 
 	// Blend to glTF importer.
 
-	String blender_path = EDITOR_GET("filesystem/import/blender/blender_path");
-	if (blender_path.is_empty() && EditorSettings::get_singleton()->has_setting("filesystem/import/blender/blender3_path")) {
+	String blender_path = EditorSettings::get_singleton() ? String(EDITOR_GET("filesystem/import/blender/blender_path")) : String();
+	if (blender_path.is_empty() && EditorSettings::get_singleton() && EditorSettings::get_singleton()->has_setting("filesystem/import/blender/blender3_path")) {
 		blender_path = EDITOR_GET("filesystem/import/blender/blender3_path");
 
 		if (!blender_path.is_empty()) {
@@ -94,14 +93,14 @@ static void _editor_init() {
 		importer.instantiate();
 		ResourceImporterScene::add_scene_importer(importer);
 
-		Ref<EditorFileSystemImportFormatSupportQueryBlend> blend_import_query;
-		blend_import_query.instantiate();
-		EditorFileSystem::get_singleton()->add_import_format_support_query(blend_import_query);
+		if (EditorFileSystem::get_singleton()) {
+			Ref<EditorFileSystemImportFormatSupportQueryBlend> blend_import_query;
+			blend_import_query.instantiate();
+			EditorFileSystem::get_singleton()->add_import_format_support_query(blend_import_query);
+		}
 	}
-	memnew(EditorImportBlendRunner);
-	EditorNode::get_singleton()->add_child(EditorImportBlendRunner::get_singleton());
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #define GLTF_REGISTER_DOCUMENT_EXTENSION(m_doc_ext_class) \
 	Ref<m_doc_ext_class> extension_##m_doc_ext_class; \
@@ -145,10 +144,9 @@ void initialize_gltf_module(ModuleInitializationLevel p_level) {
 		}
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_CLASS(EditorSceneFormatImporterGLTF);
-		EditorPlugins::add_by_type<SceneExporterGLTFPlugin>();
 
 		// Project settings defined here so doctool finds them.
 		GLOBAL_DEF_RST_BASIC("filesystem/import/blender/enabled", true);
@@ -157,9 +155,9 @@ void initialize_gltf_module(ModuleInitializationLevel p_level) {
 		GLOBAL_DEF_RST("filesystem/import/blender/enabled.android", false);
 		GLOBAL_DEF_RST("filesystem/import/blender/enabled.web", false);
 
-		EditorNode::add_init_callback(_editor_init);
+		AuthoringHost::add_init_callback(_editor_init);
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 void uninitialize_gltf_module(ModuleInitializationLevel p_level) {

@@ -416,15 +416,15 @@ void SpringBoneSimulator3D::_validate_dynamic_prop(PropertyInfo &p_property) con
 void SpringBoneSimulator3D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (Engine::get_singleton()->is_editor_hint()) {
 				set_notify_local_transform(true); // Used for updating gizmo in editor.
 			}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 			_make_collisions_dirty();
 			_make_all_joints_dirty();
 		} break;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		case NOTIFICATION_LOCAL_TRANSFORM_CHANGED: {
 			_make_gizmo_dirty();
 		} break;
@@ -434,7 +434,7 @@ void SpringBoneSimulator3D::_notification(int p_what) {
 		case NOTIFICATION_EDITOR_POST_SAVE: {
 			saving = false;
 		} break;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	}
 }
 
@@ -530,9 +530,9 @@ bool SpringBoneSimulator3D::is_end_bone_extended(int p_index) const {
 void SpringBoneSimulator3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	settings[p_index]->end_bone_direction = p_bone_direction;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	if (mutable_bone_axes) {
 		return; // Chain dir will be recaluclated in _update_bone_axis().
 	}
@@ -548,9 +548,9 @@ void SpringBoneSimulator3D::set_end_bone_length(int p_index, float p_length) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	float old = settings[p_index]->end_bone_length;
 	settings[p_index]->end_bone_length = p_length;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	if (mutable_bone_axes && Math::is_zero_approx(old) == Math::is_zero_approx(p_length)) {
 		return; // If chain size is not changed, length will be recaluclated in _update_bone_axis().
 	}
@@ -923,9 +923,9 @@ void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_r
 	const LocalVector<SpringBone3DJointSetting *> &joints = settings[p_index]->joints;
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	joints[p_joint]->radius = p_radius;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 float SpringBoneSimulator3D::get_joint_radius(int p_index, int p_joint) const {
@@ -1018,9 +1018,9 @@ void SpringBoneSimulator3D::set_joint_rotation_axis(int p_index, int p_joint, Ro
 	}
 	notify_property_list_changed();
 	settings[p_index]->simulation_dirty = true;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 SkeletonModifier3D::RotationAxis SpringBoneSimulator3D::get_joint_rotation_axis(int p_index, int p_joint) const {
@@ -1043,9 +1043,9 @@ void SpringBoneSimulator3D::set_joint_rotation_axis_vector(int p_index, int p_jo
 		_validate_rotation_axis(sk, p_index, p_joint);
 	}
 	settings[p_index]->simulation_dirty = true;
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 Vector3 SpringBoneSimulator3D::get_joint_rotation_axis_vector(int p_index, int p_joint) const {
@@ -1618,15 +1618,15 @@ void SpringBoneSimulator3D::_update_joints(bool p_reset) {
 	if (sk) {
 		_validate_rotation_axes(sk);
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 void SpringBoneSimulator3D::_update_bone_axis(Skeleton3D *p_skeleton, SpringBone3DSetting *p_setting) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool changed = false;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	const LocalVector<SpringBone3DJointSetting *> &joints = p_setting->joints;
 	int len = (int)joints.size() - 1;
 	for (int j = 0; j < len; j++) {
@@ -1638,7 +1638,7 @@ void SpringBoneSimulator3D::_update_bone_axis(Skeleton3D *p_skeleton, SpringBone
 			continue;
 		}
 		// Less computing.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (!changed) {
 			Vector3 old_v = joints[j]->verlet->forward_vector;
 			joints[j]->verlet->forward_vector = snap_vector_to_plane(joints[j]->get_rotation_axis_vector(), axis.normalized());
@@ -1653,7 +1653,7 @@ void SpringBoneSimulator3D::_update_bone_axis(Skeleton3D *p_skeleton, SpringBone
 #else
 		joints[j]->verlet->forward_vector = snap_vector_to_plane(joints[j]->get_rotation_axis_vector(), axis.normalized());
 		joints[j]->verlet->length = axis.length();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	}
 	if (p_setting->extend_end_bone && len >= 0) {
 		if (joints[len]->verlet) {
@@ -1664,14 +1664,14 @@ void SpringBoneSimulator3D::_update_bone_axis(Skeleton3D *p_skeleton, SpringBone
 			}
 		}
 	}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (changed) {
 		_make_gizmo_dirty();
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 Vector3 SpringBoneSimulator3D::get_bone_vector(int p_index, int p_joint) const {
 	Skeleton3D *skeleton = get_skeleton();
 	if (!skeleton) {
@@ -1721,11 +1721,11 @@ void SpringBoneSimulator3D::_process_modification(double p_delta) {
 	_find_collisions();
 	_process_collisions();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (saving) {
 		return; // Collision position has been reset but we don't want to process simulating on saving. Abort.
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	for (uint32_t i = 0; i < settings.size(); i++) {
 		_init_joints(skeleton, settings[i]);
@@ -1809,10 +1809,10 @@ void SpringBoneSimulator3D::_init_joints(Skeleton3D *p_skeleton, SpringBone3DSet
 	}
 	if (mutable_bone_axes) {
 		_update_bone_axis(p_skeleton, setting);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	} else {
 		_make_gizmo_dirty();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	}
 	setting->simulation_dirty = false;
 }

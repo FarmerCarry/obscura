@@ -48,7 +48,7 @@ class FileAccessUnix : public FileAccess {
 
 	void _close();
 
-#if defined(TOOLS_ENABLED)
+#if defined(AUTHORING_ENABLED)
 	String get_real_path() const; // Returns the resolved real path for the current open file.
 #endif
 

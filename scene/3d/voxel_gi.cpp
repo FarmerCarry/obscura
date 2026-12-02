@@ -479,7 +479,7 @@ void VoxelGI::bake(Node *p_from_node, bool p_create_visual_debug) {
 		MultiMeshInstance3D *mmi = memnew(MultiMeshInstance3D);
 		mmi->set_multimesh(baker.create_debug_multimesh());
 		add_child(mmi, true);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (is_inside_tree() && get_tree()->get_edited_scene_root() == this) {
 			mmi->set_owner(this);
 		} else {
@@ -509,7 +509,7 @@ void VoxelGI::bake(Node *p_from_node, bool p_create_visual_debug) {
 			probe_data_new->allocate(baker.get_to_cell_space_xform(), AABB(-size / 2, size), baker.get_voxel_gi_octree_size(), baker.get_voxel_gi_octree_cells(), baker.get_voxel_gi_data_cells(), df, baker.get_voxel_gi_level_cell_count());
 
 			set_probe_data(probe_data_new);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			probe_data_new->set_edited(true); //so it gets saved
 #endif
 		}

@@ -136,12 +136,12 @@ void AnimationMixer::_get_property_list(List<PropertyInfo> *p_list) const {
 }
 
 void AnimationMixer::_validate_property(PropertyInfo &p_property) const {
-#ifdef TOOLS_ENABLED // `editing` is surrounded by TOOLS_ENABLED so this should also be.
+#ifdef AUTHORING_ENABLED // `editing` is surrounded by AUTHORING_ENABLED so this should also be.
 	if (Engine::get_singleton()->is_editor_hint() && editing && (p_property.name == "active" || p_property.name == "deterministic" || p_property.name == "root_motion_track")) {
 		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
 		return;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	if (root_motion_track.is_empty() && p_property.name == "root_motion_local") {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
@@ -445,18 +445,18 @@ void AnimationMixer::_set_process(bool p_process, bool p_force) {
 
 	switch (callback_mode_process) {
 		case ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			set_physics_process_internal(p_process && active && !editing);
 #else
 			set_physics_process_internal(p_process && active);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 			break;
 		case ANIMATION_CALLBACK_MODE_PROCESS_IDLE:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			set_process_internal(p_process && active && !editing);
 #else
 			set_process_internal(p_process && active);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 			break;
 		case ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
 			break;
@@ -550,7 +550,7 @@ int AnimationMixer::get_audio_max_polyphony() const {
 	return audio_max_polyphony;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void AnimationMixer::set_editing(bool p_editing) {
 	if (editing == p_editing) {
 		return;
@@ -577,7 +577,7 @@ void AnimationMixer::set_dummy(bool p_dummy) {
 bool AnimationMixer::is_dummy() const {
 	return dummy;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 /* -------------------------------------------- */
 /* -- Caches for blending --------------------- */
@@ -682,7 +682,7 @@ bool AnimationMixer::_update_caches() {
 		return false;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	String mixer_name = "AnimationMixer";
 	const Node *owner = get_owner();
 	if (owner) {
@@ -1233,9 +1233,9 @@ void AnimationMixer::_blend_calc_total_weight() {
 
 void AnimationMixer::_blend_process(double p_delta, bool p_update_only) {
 	// Apply value/transform/blend/bezier blends to track caches and execute method/audio/animation tracks.
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	bool can_call = is_inside_tree() && !Engine::get_singleton()->is_editor_hint();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	for (const AnimationInstance &ai : animation_instances) {
 		const Ref<Animation> &a = ai.animation;
 		double time = ai.playback_info.time;
@@ -1704,11 +1704,11 @@ void AnimationMixer::_blend_process(double p_delta, bool p_update_only) {
 					}
 				} break;
 				case Animation::TYPE_METHOD: {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					if (!can_call) {
 						continue;
 					}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 					if (p_update_only || Math::is_zero_approx(blend)) {
 						continue;
 					}
@@ -2323,7 +2323,7 @@ void AnimationMixer::restore(const Ref<AnimatedValuesBackup> &p_backup) {
 	cache_valid = false;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 Ref<AnimatedValuesBackup> AnimationMixer::apply_reset(bool p_user_initiated) {
 	if (!p_user_initiated && dummy) {
 		return Ref<AnimatedValuesBackup>();
@@ -2334,19 +2334,11 @@ Ref<AnimatedValuesBackup> AnimationMixer::apply_reset(bool p_user_initiated) {
 	ERR_FAIL_COND_V(reset_anim.is_null(), Ref<AnimatedValuesBackup>());
 
 	Ref<AnimatedValuesBackup> backup_current = make_backup();
-	if (p_user_initiated) {
-		EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
-		ur->create_action(TTR("Animation Apply Reset"));
-		ur->add_do_method(this, "_reset");
-		ur->add_undo_method(this, "_restore", backup_current);
-		ur->commit_action();
-	} else {
-		reset();
-	}
+	reset();
 
 	return backup_current;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 /* -------------------------------------------- */
 /* -- Capture feature ------------------------- */
@@ -2433,7 +2425,7 @@ void AnimationMixer::_notification(int p_what) {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void AnimationMixer::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	const String pf = p_function;
 	if (p_idx == 0) {

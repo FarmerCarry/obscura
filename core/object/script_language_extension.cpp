@@ -33,15 +33,15 @@
 #include "core/object/class_db.h"
 
 ScriptLanguageExtension::ScriptLanguageExtension() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	editor_adapter = memnew(EditorAdapter(this));
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 ScriptLanguageExtension::~ScriptLanguageExtension() {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	memdelete(editor_adapter);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 void ScriptExtension::_bind_methods() {

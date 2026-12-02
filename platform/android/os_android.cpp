@@ -37,7 +37,7 @@
 #include "java_godot_wrapper.h"
 #include "net_socket_android.h"
 
-#ifndef TOOLS_ENABLED
+#ifndef AUTHORING_ENABLED
 #include "file_access_android.h"
 #endif
 

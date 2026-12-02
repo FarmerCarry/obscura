@@ -65,9 +65,9 @@ protected:
 #endif
 
 public:
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void notify_skeleton_bones_renamed(Node *p_base_scene, Skeleton3D *p_skeleton, Dictionary p_rename_map);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	virtual PackedStringArray get_configuration_warnings() const override;
 
@@ -89,7 +89,7 @@ public:
 
 	virtual void on_skeleton_update();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void notify_rebind_required();
 #endif
 

@@ -32,7 +32,7 @@
 
 #include "tests/test_macros.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "../editor/editor_scene_importer_gltf.h"
 #include "../gltf_document.h"
@@ -163,4 +163,4 @@ void init(const String &p_test, const String &p_copy_target = String()) {
 
 } //namespace TestGltf
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

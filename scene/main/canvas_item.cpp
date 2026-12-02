@@ -704,7 +704,7 @@ bool CanvasItem::_get(const StringName &p_name, Variant &r_ret) const {
 }
 
 void CanvasItem::_get_property_list(List<PropertyInfo> *p_list) const {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	instance_parameter_cache.clear();
 #endif
 
@@ -723,7 +723,7 @@ void CanvasItem::_get_property_list(List<PropertyInfo> *p_list) const {
 			pi.usage = PROPERTY_USAGE_EDITOR | (has_def_value ? PROPERTY_USAGE_CHECKABLE : PROPERTY_USAGE_NONE); // Do not save if not changed.
 		}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		instance_parameter_cache.insert("instance_shader_parameters/" + pi.name, pi.name);
 #endif
 		pi.name = "instance_shader_parameters/" + pi.name;
@@ -731,7 +731,7 @@ void CanvasItem::_get_property_list(List<PropertyInfo> *p_list) const {
 	}
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 bool CanvasItem::_property_can_revert(const StringName &p_name) const {
 	return instance_parameter_cache.has(p_name);
 }
@@ -1428,7 +1428,7 @@ void CanvasItem::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("_top_level_raise_self"), &CanvasItem::_top_level_raise_self);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ClassDB::bind_method(D_METHOD("_edit_set_state", "state"), &CanvasItem::_edit_set_state);
 	ClassDB::bind_method(D_METHOD("_edit_get_state"), &CanvasItem::_edit_get_state);
 	ClassDB::bind_method(D_METHOD("_edit_set_position", "position"), &CanvasItem::_edit_set_position);
@@ -1445,7 +1445,7 @@ void CanvasItem::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_edit_get_pivot"), &CanvasItem::_edit_get_pivot);
 	ClassDB::bind_method(D_METHOD("_edit_use_pivot"), &CanvasItem::_edit_use_pivot);
 	ClassDB::bind_method(D_METHOD("_edit_get_transform"), &CanvasItem::_edit_get_transform);
-#endif //TOOLS_ENABLED
+#endif //AUTHORING_ENABLED
 
 	ClassDB::bind_method(D_METHOD("get_canvas_item"), &CanvasItem::get_canvas_item);
 

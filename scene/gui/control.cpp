@@ -153,9 +153,9 @@ void Control::_edit_set_state(const Dictionary &p_state) {
 }
 
 void Control::_edit_set_position(const Point2 &p_position) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
-		set_position(p_position, ControlEditorToolbar::get_singleton()->is_anchors_mode_enabled() && get_parent_control());
+		set_position(p_position, false && get_parent_control());
 	} else
 #endif
 	{
@@ -180,10 +180,10 @@ void Control::_edit_set_rect(const Rect2 &p_edit_rect) {
 	// hence `position` (which is in the parent space, and is not always equivalent to the Control's rect top-left corner)
 	// needs to be changed after `size` (which is local) and needs to account for the possibly changed internal transform.
 	Vector2 rect_new_pos_in_parent_space = get_transform().xform(p_edit_rect.position);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {
-		set_size(p_edit_rect.size, ControlEditorToolbar::get_singleton()->is_anchors_mode_enabled());
-		set_position(rect_new_pos_in_parent_space - _get_internal_transform().get_origin(), ControlEditorToolbar::get_singleton()->is_anchors_mode_enabled());
+		set_size(p_edit_rect.size, false);
+		set_position(rect_new_pos_in_parent_space - _get_internal_transform().get_origin(), false);
 	} else
 #endif
 	{
@@ -252,7 +252,7 @@ void Control::set_root_layout_direction(int p_root_dir) {
 	root_layout_direction = p_root_dir;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 void Control::get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const {
 	ERR_READ_THREAD_GUARD;
 	if (p_idx == 0) {
@@ -294,7 +294,7 @@ void Control::get_argument_options(const StringName &p_function, int p_idx, List
 	}
 	CanvasItem::get_argument_options(p_function, p_idx, r_options);
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 PackedStringArray Control::get_configuration_warnings() const {
 	ERR_READ_THREAD_GUARD_V(PackedStringArray());
@@ -785,7 +785,7 @@ Rect2 Control::get_parent_anchorable_rect() const {
 	if (data.parent_canvas_item) {
 		parent_rect = data.parent_canvas_item->get_anchorable_rect();
 	} else {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		Node *edited_scene_root = get_tree()->get_edited_scene_root();
 		Node *scene_root_parent = edited_scene_root ? edited_scene_root->get_parent() : nullptr;
 
@@ -797,7 +797,7 @@ Rect2 Control::get_parent_anchorable_rect() const {
 
 #else
 		parent_rect = get_viewport()->get_visible_rect();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	}
 
 	return parent_rect;
@@ -1555,13 +1555,13 @@ void Control::_set_position(const Point2 &p_point) {
 void Control::set_position(const Point2 &p_point, bool p_keep_offsets) {
 	ERR_MAIN_THREAD_GUARD;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Can't compute anchors, set position directly and return immediately.
 	if (saving && !is_inside_tree()) {
 		data.pos_cache = p_point;
 		return;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	_compute_layout_rect(Rect2(p_point, data.size_cache), p_keep_offsets);
 	_size_changed();
@@ -1625,13 +1625,13 @@ void Control::set_size(const Size2 &p_size, bool p_keep_offsets) {
 		new_size.y = max.y;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Can't compute anchors, set size directly and return immediately.
 	if (saving && !is_inside_tree()) {
 		data.size_cache = new_size;
 		return;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	data.expanded_by_desired_size = false;
 
@@ -4128,11 +4128,11 @@ Variant Control::get_used_theme_item(const String &p_full_name, const StringName
 	return Variant();
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 Ref<Texture2D> Control::get_editor_theme_icon(const StringName &p_name) const {
 	return get_theme_icon(p_name, SNAME("EditorIcons"));
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 bool Control::has_theme_icon(const StringName &p_name, const StringName &p_theme_type) const {
 	ERR_READ_THREAD_GUARD_V(false);
@@ -4488,7 +4488,7 @@ bool Control::is_layout_rtl() const {
 	if (data.is_rtl_dirty) {
 		data.is_rtl_dirty = false;
 		if (data.layout_dir == LAYOUT_DIRECTION_INHERITED) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (is_part_of_edited_scene() && GLOBAL_GET_CACHED(bool, "internationalization/rendering/force_right_to_left_layout_direction")) {
 				data.is_rtl = true;
 				return data.is_rtl;
@@ -4514,7 +4514,7 @@ bool Control::is_layout_rtl() const {
 				data.is_rtl = true;
 				return data.is_rtl;
 			}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 			const StringName domain_name = get_translation_domain();
 			Node *parent_node = get_parent();
 			while (parent_node && domain_name == parent_node->get_translation_domain()) {
@@ -4703,14 +4703,14 @@ void Control::_accessibility_action_scroll_into_view(const Variant &p_data) {
 void Control::_notification(int p_notification) {
 	ERR_MAIN_THREAD_GUARD;
 	switch (p_notification) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		case NOTIFICATION_EDITOR_PRE_SAVE: {
 			saving = true;
 		} break;
 		case NOTIFICATION_EDITOR_POST_SAVE: {
 			saving = false;
 		} break;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
 			RID ae = get_accessibility_element();

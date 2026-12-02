@@ -71,9 +71,9 @@ GDScriptWarning::WarnLevel GDScriptParser::warning_levels[GDScriptWarning::WARNI
 LocalVector<GDScriptParser::WarningDirectoryRule> GDScriptParser::warning_directory_rules;
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 HashMap<String, String> GDScriptParser::theme_color_names;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 HashMap<StringName, GDScriptParser::AnnotationInfo> GDScriptParser::valid_annotations;
 
@@ -193,7 +193,7 @@ GDScriptParser::GDScriptParser() {
 	}
 #endif // DEBUG_ENABLED
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (unlikely(theme_color_names.is_empty())) {
 		// Vectors.
 		theme_color_names.insert("x", "axis_x_color");
@@ -211,7 +211,7 @@ GDScriptParser::GDScriptParser() {
 		theme_color_names.insert("a", "axis_w_color");
 		theme_color_names.insert("a8", "axis_w_color");
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 }
 
 GDScriptParser::~GDScriptParser() {
@@ -517,9 +517,9 @@ Error GDScriptParser::parse(const String &p_source_code, const String &p_script_
 	parse_program();
 	pop_multiline();
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	comment_data = tokenizer->get_comments();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	memdelete(text_tokenizer);
 	tokenizer = nullptr;
@@ -839,7 +839,7 @@ void GDScriptParser::parse_program() {
 
 	complete_extents(head);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	const HashMap<int, GDScriptTokenizer::CommentData> &comments = tokenizer->get_comments();
 
 	int max_line = head->end_line;
@@ -860,7 +860,7 @@ void GDScriptParser::parse_program() {
 		}
 		line++;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	if (!check(GDScriptTokenizer::Token::TK_EOF)) {
 		push_error("Expected end of file.");
@@ -1076,20 +1076,20 @@ void GDScriptParser::parse_class_member(T *(GDScriptParser::*p_parse_function)(b
 		return;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	int doc_comment_line = member->start_line - 1;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	for (AnnotationNode *&annotation : annotations) {
 		member->annotations.push_back(annotation);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		if (annotation->start_line <= doc_comment_line) {
 			doc_comment_line = annotation->start_line - 1;
 		}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if constexpr (std::is_same_v<T, ClassNode>) {
 		if (has_comment(member->start_line, true)) {
 			// Inline doc comment.
@@ -1110,7 +1110,7 @@ void GDScriptParser::parse_class_member(T *(GDScriptParser::*p_parse_function)(b
 	}
 
 	min_member_doc_line = member->end_line + 1; // Prevent multiple members from using the same doc comment.
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	if (member->identifier != nullptr) {
 		if (!((String)member->identifier->name).is_empty()) { // Enums may be unnamed.
@@ -1614,7 +1614,7 @@ GDScriptParser::EnumNode *GDScriptParser::parse_enum(bool p_is_static) {
 
 	push_multiline(true);
 	consume(GDScriptTokenizer::Token::BRACE_OPEN, vformat(R"(Expected "{" after %s.)", named ? "enum name" : R"("enum")"));
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	int min_enum_value_doc_line = previous.end_line + 1;
 #endif
 
@@ -1666,7 +1666,7 @@ GDScriptParser::EnumNode *GDScriptParser::parse_enum(bool p_is_static) {
 		}
 	} while (match(GDScriptTokenizer::Token::COMMA));
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Enum values documentation.
 	for (uint32_t i = 0; i < enum_node->values.size(); i++) {
 		int enum_value_line = enum_node->values[i].line;
@@ -1691,7 +1691,7 @@ GDScriptParser::EnumNode *GDScriptParser::parse_enum(bool p_is_static) {
 
 		min_enum_value_doc_line = enum_value_line + 1; // Prevent multiple enum values from using the same doc comment.
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	pop_multiline();
 	consume(GDScriptTokenizer::Token::BRACE_CLOSE, R"(Expected closing "}" for enum.)");
@@ -1772,13 +1772,13 @@ bool GDScriptParser::parse_function_signature(FunctionNode *p_function, SuiteNod
 		current_class->has_static_data = true;
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (p_type == "function" && p_signature_start != -1) {
 		const int signature_end_pos = tokenizer->get_current_position() - 1;
 		const String source_code = tokenizer->get_source_code();
 		p_function->signature = source_code.substr(p_signature_start, signature_end_pos - p_signature_start).strip_edges(false, true);
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	p_function->header_end_line = previous.end_line;
 	p_function->header_end_column = previous.end_column;
@@ -1797,11 +1797,11 @@ GDScriptParser::FunctionNode *GDScriptParser::parse_function(bool p_is_static) {
 
 	make_completion_context(COMPLETION_OVERRIDE_METHOD, function);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// The signature is something like `(a: int, b: int = 0) -> void`.
 	// We start one token earlier, since the parser looks one token ahead.
 	const int signature_start_pos = tokenizer->get_current_position();
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	if (!consume(GDScriptTokenizer::Token::IDENTIFIER, R"(Expected function name after "func".)")) {
 		complete_extents(function);
@@ -1821,17 +1821,17 @@ GDScriptParser::FunctionNode *GDScriptParser::parse_function(bool p_is_static) {
 	push_multiline(true);
 	consume(GDScriptTokenizer::Token::PARENTHESIS_OPEN, R"(Expected opening "(" after function name.)");
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	const bool has_body = parse_function_signature(function, body, "function", signature_start_pos);
 #else // !TOOLS_ENABLED
 	const bool has_body = parse_function_signature(function, body, "function", -1);
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	current_suite = previous_suite;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	function->min_local_doc_line = previous.end_line + 1;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	if (!has_body) {
 		// Abstract functions do not have a body.
@@ -2203,25 +2203,25 @@ GDScriptParser::Node *GDScriptParser::parse_statement() {
 		}
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	int doc_comment_line = 0;
 	if (result != nullptr) {
 		doc_comment_line = result->start_line - 1;
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	if (result != nullptr && !annotations.is_empty()) {
 		for (AnnotationNode *&annotation : annotations) {
 			result->annotations.push_back(annotation);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 			if (annotation->start_line <= doc_comment_line) {
 				doc_comment_line = annotation->start_line - 1;
 			}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 		}
 	}
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (result != nullptr) {
 		MemberDocData doc_data;
 		if (has_comment(result->start_line, true)) {
@@ -2240,7 +2240,7 @@ GDScriptParser::Node *GDScriptParser::parse_statement() {
 
 		current_function->min_local_doc_line = result->end_line + 1; // Prevent multiple locals from using the same doc comment.
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 #ifdef DEBUG_ENABLED
 	if (unreachable && result != nullptr) {
@@ -2364,7 +2364,7 @@ GDScriptParser::ForNode *GDScriptParser::parse_for() {
 	}
 	suite->is_in_loop = true;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// Temporarily change the `current_suite` context and recreate the completion context, so that lookup on the loop variable uses the loop body suite.
 	SuiteNode *previous_suite = current_suite;
 	current_suite = suite;
@@ -2809,7 +2809,7 @@ GDScriptParser::ExpressionNode *GDScriptParser::parse_precedence(Precedence p_pr
 
 	ExpressionNode *previous_operand = (this->*prefix_rule)(nullptr, p_can_assign);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	// HACK: We can't create a context in parse_identifier since it is used in places were we don't want completion.
 	if (previous_operand != nullptr && previous_operand->type == GDScriptParser::Node::IDENTIFIER && prefix_rule == static_cast<ParseFunction>(&GDScriptParser::parse_identifier)) {
 		make_completion_context(COMPLETION_IDENTIFIER, previous_operand);
@@ -3210,7 +3210,7 @@ GDScriptParser::ExpressionNode *GDScriptParser::parse_assignment(ExpressionNode 
 	}
 	assignment->assignee = p_previous_operand;
 	assignment->assigned_value = parse_expression(false);
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (assignment->assigned_value != nullptr && assignment->assigned_value->type == GDScriptParser::Node::IDENTIFIER) {
 		override_completion_context(assignment->assigned_value, COMPLETION_ASSIGN, assignment);
 	}
@@ -3425,7 +3425,7 @@ GDScriptParser::ExpressionNode *GDScriptParser::parse_subscript(ExpressionNode *
 	subscript->base = p_previous_operand;
 	subscript->index = parse_expression(false);
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (subscript->index != nullptr && subscript->index->type == Node::LITERAL) {
 		override_completion_context(subscript->index, COMPLETION_SUBSCRIPT, subscript);
 	}
@@ -3929,7 +3929,7 @@ bool GDScriptParser::parse_standalone_string() {
 	return false;
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 enum DocLineState {
 	DOC_LINE_NORMAL,
 	DOC_LINE_IN_CODE,
@@ -4245,7 +4245,7 @@ GDScriptParser::ClassDocData GDScriptParser::parse_class_doc_comment(int p_line,
 
 	return result;
 }
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 GDScriptParser::ParseRule *GDScriptParser::get_rule(GDScriptTokenizer::Token::Type p_token_type) {
 	// Function table for expression parsing.
@@ -5057,7 +5057,7 @@ bool GDScriptParser::export_custom_annotation(AnnotationNode *p_annotation, Node
 }
 
 bool GDScriptParser::export_tool_button_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	ERR_FAIL_COND_V_MSG(p_target->type != Node::VARIABLE, false, vformat(R"("%s" annotation can only be applied to variables.)", p_annotation->name));
 	ERR_FAIL_COND_V(p_annotation->resolved_arguments.is_empty(), false);
 
@@ -5097,7 +5097,7 @@ bool GDScriptParser::export_tool_button_annotation(AnnotationNode *p_annotation,
 	variable->export_info.hint = PROPERTY_HINT_TOOL_BUTTON;
 	variable->export_info.hint_string = hint_string;
 	variable->export_info.usage = PROPERTY_USAGE_EDITOR;
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	return true; // Only available in editor.
 }

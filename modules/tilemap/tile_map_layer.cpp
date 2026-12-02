@@ -238,12 +238,12 @@ void TileMapLayer::_rendering_update(bool p_force_cleanup) {
 	// ----------- Layer level processing -----------
 	// Modulate the layer.
 	Color layer_modulate = get_self_modulate();
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	if (!forced_cleanup) {
 		layer_modulate = _highlight_color(layer_modulate);
 		rs->canvas_item_set_self_modulate(get_canvas_item(), layer_modulate);
 	}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 
 	// ----------- Quadrants processing -----------
 
@@ -1635,13 +1635,13 @@ void TileMapLayer::_scenes_update_cell(CellData &r_cell_data) {
 					} else if (scene_as_node2d) {
 						_set_scene_transform_with_alternative(scene_as_node2d, tile_set->map_to_local(r_cell_data.coords), c.alternative_tile);
 					}
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 					RenderingServer *rs = RenderingServer::get_singleton();
 					CanvasItem *scene_as_ci = Object::cast_to<CanvasItem>(scene);
 					if (scene_as_ci) {
 						rs->canvas_item_set_modulate(scene_as_ci->get_canvas_item(), _highlight_color(scene_as_ci->get_modulate()));
 					}
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED
 					if (tile_map_node) {
 						// Compatibility with TileMap.
 						tile_map_node->add_child(scene);
@@ -2318,7 +2318,7 @@ void TileMapLayer::_update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_te
 	emit_signal(CoreStringName(changed));
 }
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 bool TileMapLayer::_edit_is_selected_on_click(const Point2 &p_point, double p_tolerance) const {
 	return tile_set.is_valid() && get_cell_source_id(local_to_map(p_point)) != TileSet::INVALID_SOURCE;
 }

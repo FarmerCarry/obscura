@@ -63,7 +63,7 @@ public:
 	void get_animation_list(LocalVector<StringName> *p_animations) const;
 	int get_animation_list_size() const;
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 	virtual void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 

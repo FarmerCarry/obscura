@@ -30,7 +30,7 @@
 
 #include "png_driver_common.h"
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 #include "core/config/engine.h"
 #endif
 
@@ -46,7 +46,7 @@ static bool check_error(const png_image &image) {
 	if (failed & PNG_IMAGE_ERROR) {
 		return true;
 	} else if (failed) {
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 		// suppress this warning, to avoid log spam when opening assetlib
 		const static char *const noisy = "iCCP: known incorrect sRGB profile";
 		const Engine *const eng = Engine::get_singleton();

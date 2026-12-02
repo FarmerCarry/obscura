@@ -30,7 +30,7 @@
 
 #pragma once
 
-#ifdef TOOLS_ENABLED
+#ifdef AUTHORING_ENABLED
 
 #include "core/io/file_access.h"
 
@@ -53,4 +53,4 @@ private:
 	static void write_interface(const Ref<FileAccess> &p_fa, const Dictionary &p_interface);
 };
 
-#endif // TOOLS_ENABLED
+#endif // AUTHORING_ENABLED

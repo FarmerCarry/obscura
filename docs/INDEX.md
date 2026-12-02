@@ -1,4 +1,4 @@
-# godot-agent Documentation Router (`docs/INDEX.md`)
+# Obscura (`obscura` / `godot-agent`) Documentation Router (`docs/INDEX.md`)
 
 Progressive-disclosure index for autonomous agents. Load only the 1–2 files needed for the current step. Machine-readable lookup map: `docs/api/index.json`.
 
@@ -7,7 +7,7 @@ Progressive-disclosure index for autonomous agents. Load only the 1–2 files ne
 | File | Contents |
 | :--- | :--- |
 | `docs/protocol/envelope.md` | `DaemonRequest`/`DaemonResponse`, NDJSON & Content-Length JSON-RPC 2.0, atomic rollback, `artifacts`, Variant JSON types |
-| `docs/protocol/cli_and_mcp.md` | Binary flags, warm socket discovery (`.godot/agent_daemon.json`), `tools/godot-agent-cli.py`, `tools/godot-agent-mcp.py` |
+| `docs/protocol/cli_and_mcp.md` | Binary flags (`bin/obscura.exe` / `bin/godot-agent.exe`), warm socket discovery, `tools/obscura-{cli,mcp}.py` & `tools/godot-agent-{cli,mcp}.py` |
 
 ## 2. End-to-End Agent Workflows (`docs/workflows/`)
 

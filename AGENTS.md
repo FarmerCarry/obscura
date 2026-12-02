@@ -1,18 +1,18 @@
-# godot-agent — Autonomous Agent Operating Contract
+# Obscura (`obscura` / `godot-agent`) — Autonomous Agent Operating Contract
 
-Zero-GUI, headless-first Godot 4.8 authoring engine. All project mutations, asset imports, geometry/lighting bakes, deterministic physics simulations, offscreen GPU captures, script diagnostics, and standalone exports execute through one typed JSON daemon protocol (`117` schema commands + `system.shutdown`).
+Zero-GUI, headless-first authoring engine built on Godot 4.8. All project mutations, asset imports, geometry/lighting bakes, deterministic physics simulations, offscreen GPU captures, script diagnostics, and standalone exports execute through one typed JSON daemon protocol (`117` schema commands + `system.shutdown`).
 
 ## 1. Quick Start & Invocation
 
 | Mode | Command | Use When |
 | :--- | :--- | :--- |
-| **Warm stdio daemon (GPU)** | `bin/godot-agent.exe --headless --rendering-driver vulkan --path <proj> --daemon-stdio` | Multi-step authoring + `sim.step_and_capture` / `bake.lightmap_gi` / `bake.voxel_gi` |
-| **Warm stdio daemon (fast)** | `bin/godot-agent.exe --headless --rendering-driver dummy --path <proj> --daemon-stdio` | Fast (~150 ms boot) scene/script/asset/export work without GPU renders |
-| **Warm socket daemon** | `bin/godot-agent.exe --headless --rendering-driver vulkan --path <proj> --daemon-socket 127.0.0.1:0` | Persistent daemon shared across CLI/MCP calls (writes `<proj>/.godot/agent_daemon.json`) |
-| **One-shot `--exec`** | `bin/godot-agent.exe --headless --rendering-driver dummy --path <proj> --exec-file req.json` | Single stateless batch execution (`--exec '<json>'` for inline JSON) |
-| **Python CLI wrapper** | `python tools/godot-agent-cli.py --project <proj> [--driver vulkan\|dummy] <cmd> [json\|k=v]` | Shell invocation; auto-discovers `.godot/agent_daemon.json` or falls back to `--exec` |
-| **MCP stdio server** | `python tools/godot-agent-mcp.py --project <proj> [--driver vulkan\|dummy]` | Exposes `118` auto-generated MCP tools (`godot_<domain>_<action>` + `godot_batch`) |
-| **Regenerate API docs** | `bin/godot-agent.exe --headless --rendering-driver dummy --generate-agent-docs docs/api` | Rebuilds `docs/api/**` from live `ClassDB` + `system.schema` |
+| **Warm stdio daemon (GPU)** | `bin/obscura.exe --headless --rendering-driver vulkan --path <proj> --daemon-stdio` | Multi-step authoring + `sim.step_and_capture` / `bake.lightmap_gi` / `bake.voxel_gi` |
+| **Warm stdio daemon (fast)** | `bin/obscura.exe --headless --rendering-driver dummy --path <proj> --daemon-stdio` | Fast (~92 ms boot) scene/script/asset/export work without GPU renders |
+| **Warm socket daemon** | `bin/obscura.exe --headless --rendering-driver vulkan --path <proj> --daemon-socket 127.0.0.1:0` | Persistent daemon shared across CLI/MCP calls (writes `<proj>/.godot/agent_daemon.json`) |
+| **One-shot `--exec`** | `bin/obscura.exe --headless --rendering-driver dummy --path <proj> --exec-file req.json` | Single stateless batch execution (`--exec '<json>'` for inline JSON) |
+| **Python CLI wrapper** | `python tools/obscura-cli.py --project <proj> [--driver vulkan\|dummy] <cmd> [json\|k=v]` | Shell invocation (`tools/godot-agent-cli.py` alias); auto-discovers `.godot/agent_daemon.json` |
+| **MCP stdio server** | `python tools/obscura-mcp.py --project <proj> [--driver vulkan\|dummy]` | Exposes `118` auto-generated MCP tools (`godot_<domain>_<action>` + `godot_batch`; `tools/godot-agent-mcp.py` alias) |
+| **Regenerate API docs** | `bin/obscura.exe --headless --rendering-driver dummy --generate-agent-docs docs/api` | Rebuilds `docs/api/**` from live `ClassDB` + `system.schema` (`bin/godot-agent.exe` alias supported) |
 
 ## 2. Canonical Protocol Envelope
 

@@ -1,9 +1,9 @@
-short_name = "godot"
-name = "Godot Engine"
+short_name = "obscura"
+name = "Obscura Engine"
 major = 4
 minor = 8
 patch = 0
 status = "rc"
 module_config = ""
-website = "https://godotengine.org"
+website = "https://github.com/FarmerCarry/obscura"
 docs = "latest"

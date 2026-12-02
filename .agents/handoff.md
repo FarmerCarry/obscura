@@ -496,3 +496,11 @@ Phase 5 added build-time API doc generation (`--generate-agent-docs`), authored 
 - **Gate 3 Node-ID Mask:** `qa/gate3/node_id_mask.png` (bit-exact) & `qa/gate3/node_id_mask_viz.png` (false-color visualization)
 - **Gate 3 Reports & Export Binary:** `qa/gate3/all_gates_report.json`, `qa/gate3/gate3_report.json`, `qa/gate3/build/gate3_game.exe`
 - **Gate 4 Blind Agent Game RGB:** `qa/gate4_blind_game_rgb.png` (clean-room blind agent 3D runner with procedural sky, lit runway + directional shadows, orange capsule player, 4 colored goal pillars, and crisp HUD)
+
+---
+
+## 10. Obscura Branding & GitHub Publication
+
+- **Brand Identity:** Branded as **Obscura** (`Obscura Engine`, `short_name = "obscura"`, `website = "https://github.com/FarmerCarry/obscura"`) in `version.py` while keeping `major=4, minor=8, patch=0, status="rc"` intact for 100% template and `.tscn`/`.tres` compatibility.
+- **Backward-Compatible Tooling & Binaries:** Added `tools/obscura-cli.py` and `tools/obscura-mcp.py` forwarding wrappers (preferring `bin/obscura.exe` with fallback to `bin/godot-agent.exe`), keeping `tools/godot-agent-cli.py`, `tools/godot-agent-mcp.py`, and `bin/godot-agent.exe` fully intact.
+- **Documentation & Publication:** Replaced `README.md` with the publication-grade Obscura technical README, updated `AGENTS.md` (`60` lines) and `docs/INDEX.md` (`68` lines) headings/references, rebuilt `target=authoring`, smoke-verified `bin/obscura.exe`, and published clean source repository to `https://github.com/FarmerCarry/obscura` (`main` branch).

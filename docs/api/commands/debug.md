@@ -93,9 +93,13 @@ Read live engine Performance monitors (FPS, frame/physics time, memory, objects,
 | Arg | Type | Req | Description |
 | :--- | :--- | :---: | :--- |
 | `include_custom` | `boolean` | no | Include custom Performance monitors (default true). |
+| `include_daemon` | `boolean` | no | Include AuthoringDaemon telemetry counters and per-command latency stats (default true). |
+| `reset_daemon_stats` | `boolean` | no | Reset AuthoringDaemon telemetry counters after snapshotting (default false). |
+| `export_trace_path` | `string` | no | Optional output path (res:// or absolute) to export merged Chrome Trace / Perfetto JSON. |
+| `clear_trace` | `boolean` | no | Clear daemon and sim Chrome Trace rings after export (default false). |
 
 ```json
-{"cmd":"debug.get_metrics","args":{"include_custom":true}}
+{"cmd":"debug.get_metrics","args":{"include_custom":true,"include_daemon":true}}
 ```
 
 ## `debug.objectdb_snapshot`

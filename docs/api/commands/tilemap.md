@@ -10,11 +10,12 @@ Set cells on a TileMapLayer node inside a .tscn declaratively (no hand-crafted b
 | :--- | :--- | :---: | :--- |
 | `scene_path` | `string` | yes | res:// path to the .tscn scene. |
 | `node_path` | `string` | no | Node path to the TileMapLayer inside the scene (default '.'). |
-| `cells` | `array<object>` | yes | List of cells to place or erase. |
+| `cells` | `array<object>` | no | List of cells to place or erase (optional if 'cells_flat' is provided). |
+| `cells_flat` | `array<integer>` | no | Optional flat packed integer array of cells [x, y, source_id, atlas_x, atlas_y, alt_tile, ...] (stride 6). |
 | `tileset_path` | `string` | no | Optional TileSet .tres path to assign to the TileMapLayer. |
 
 ```json
-{"cmd":"tilemap.set_cells","args":{"scene_path":"res://scenes/main.tscn","cells":[{"pos":[]}]}}
+{"cmd":"tilemap.set_cells","args":{"scene_path":"res://scenes/main.tscn"}}
 ```
 
 ## `tilemap.fill_rect` `[mutates_project]`

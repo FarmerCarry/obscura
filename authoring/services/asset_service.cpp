@@ -22,9 +22,12 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/memory.h"
+#include "core/os/os.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/list.h"
+#include "core/templates/local_vector.h"
 #include "core/variant/variant_parser.h"
 
 #include "editor/file_system/editor_file_system.h"
@@ -55,6 +58,7 @@
 #include "scene/resources/sprite_frames.h"
 
 #include <algorithm>
+#include <cstring>
 
 AssetService *AssetService::instance = nullptr;
 
@@ -154,27 +158,45 @@ static int count_efs_files(EditorFileSystemDirectory *p_dir, int &r_imported_cou
 }
 
 static bool copy_binary_file(const String &p_src_abs, const String &p_dst_abs, String &r_err) {
+	if (p_src_abs.replace_char('\\', '/').simplify_path() == p_dst_abs.replace_char('\\', '/').simplify_path()) {
+		if (!FileAccess::exists(p_src_abs)) {
+			r_err = vformat("Source file '%s' does not exist.", p_src_abs);
+			return false;
+		}
+		return true;
+	}
+
 	Error err = OK;
 	Ref<FileAccess> fr = FileAccess::open(p_src_abs, FileAccess::READ, &err);
 	if (err != OK || fr.is_null()) {
 		r_err = vformat("Cannot open source file '%s' for reading (err=%d).", p_src_abs, int(err));
 		return false;
 	}
-	uint64_t len = fr->get_length();
-	Vector<uint8_t> buf;
-	buf.resize(len);
-	if (len > 0) {
-		fr->get_buffer(buf.ptrw(), len);
-	}
-	fr.unref();
 
 	Ref<FileAccess> fw = FileAccess::open(p_dst_abs, FileAccess::WRITE, &err);
 	if (err != OK || fw.is_null()) {
 		r_err = vformat("Cannot open destination file '%s' for writing (err=%d).", p_dst_abs, int(err));
 		return false;
 	}
-	if (len > 0) {
-		fw->store_buffer(buf.ptr(), len);
+
+	constexpr uint64_t CHUNK_SIZE = 64 * 1024;
+	LocalVector<uint8_t> chunk;
+	chunk.resize(CHUNK_SIZE);
+	uint8_t *chunk_ptr = chunk.ptr();
+
+	uint64_t remaining = fr->get_length();
+	while (remaining > 0) {
+		uint64_t to_read = MIN(remaining, CHUNK_SIZE);
+		uint64_t got = fr->get_buffer(chunk_ptr, to_read);
+		if (got == 0) {
+			r_err = vformat("Unexpected EOF while copying '%s' to '%s'.", p_src_abs, p_dst_abs);
+			return false;
+		}
+		if (!fw->store_buffer(chunk_ptr, got)) {
+			r_err = vformat("Failed writing to destination file '%s'.", p_dst_abs);
+			return false;
+		}
+		remaining -= got;
 	}
 	return true;
 }
@@ -209,92 +231,432 @@ static void parse_dependency_entry(const String &p_raw, String &r_resolved_path,
 	r_exists = !r_resolved_path.is_empty() && !r_resolved_path.begins_with("uid://") && FileAccess::exists(r_resolved_path);
 }
 
+static int alpha_threshold_to_min_opaque_byte(float p_alpha_threshold) {
+	if (p_alpha_threshold < 0.0f) {
+		return 0;
+	}
+	if (p_alpha_threshold >= 1.0f) {
+		return 256;
+	}
+	int b = CLAMP((int)Math::floor(p_alpha_threshold * 255.0f), 0, 255);
+	while (b <= 255 && (float(b) / 255.0f) <= p_alpha_threshold) {
+		b++;
+	}
+	while (b > 0 && (float(b - 1) / 255.0f) > p_alpha_threshold) {
+		b--;
+	}
+	return b;
+}
+
+static Ref<Image> prepare_alpha_scan_image(const Ref<Image> &p_img, int &r_stride, int &r_alpha_offset, bool &r_always_opaque) {
+	r_stride = 0;
+	r_alpha_offset = 0;
+	r_always_opaque = false;
+	if (p_img.is_null() || p_img->is_empty()) {
+		return Ref<Image>();
+	}
+	const Image::Format fmt = p_img->get_format();
+	if (fmt == Image::FORMAT_RGBA8) {
+		r_stride = 4;
+		r_alpha_offset = 3;
+		return p_img;
+	}
+	if (fmt == Image::FORMAT_LA8) {
+		r_stride = 2;
+		r_alpha_offset = 1;
+		return p_img;
+	}
+	if (fmt == Image::FORMAT_RGB8 || fmt == Image::FORMAT_L8 || fmt == Image::FORMAT_R8 || fmt == Image::FORMAT_RG8 || fmt == Image::FORMAT_RGB565) {
+		r_always_opaque = true;
+		return p_img;
+	}
+	Ref<Image> tmp = p_img->duplicate();
+	if (tmp.is_null()) {
+		return Ref<Image>();
+	}
+	if (tmp->is_compressed() && tmp->decompress() != OK) {
+		return Ref<Image>();
+	}
+	tmp->convert(Image::FORMAT_RGBA8);
+	r_stride = 4;
+	r_alpha_offset = 3;
+	return tmp;
+}
+
 static bool image_rect_has_opaque_pixel(const Ref<Image> &p_img, const Rect2i &p_rect, float p_alpha_threshold) {
-	if (p_img.is_null()) {
+	const int min_opaque_byte = alpha_threshold_to_min_opaque_byte(p_alpha_threshold);
+	if (p_img.is_null() || min_opaque_byte > 255) {
 		return false;
 	}
-	int x0 = MAX(0, p_rect.position.x);
-	int y0 = MAX(0, p_rect.position.y);
-	int x1 = MIN(p_img->get_width(), p_rect.position.x + p_rect.size.x);
-	int y1 = MIN(p_img->get_height(), p_rect.position.y + p_rect.size.y);
+	int stride = 0;
+	int alpha_offset = 0;
+	bool always_opaque = false;
+	Ref<Image> scan_img = prepare_alpha_scan_image(p_img, stride, alpha_offset, always_opaque);
+	if (scan_img.is_null()) {
+		return false;
+	}
+	const int w = scan_img->get_width();
+	const int h = scan_img->get_height();
+	const int x0 = MAX(0, p_rect.position.x);
+	const int y0 = MAX(0, p_rect.position.y);
+	const int x1 = MIN(w, p_rect.position.x + p_rect.size.x);
+	const int y1 = MIN(h, p_rect.position.y + p_rect.size.y);
+	if (x0 >= x1 || y0 >= y1) {
+		return false;
+	}
+	if (always_opaque) {
+		return true;
+	}
+	const uint8_t *data = scan_img->ptr();
+	if (!data || scan_img->get_data_size() < (int64_t)w * (int64_t)h * stride) {
+		return false;
+	}
+	const size_t row_bytes = (size_t)w * (size_t)stride;
 	for (int y = y0; y < y1; y++) {
+		const uint8_t *p = data + (size_t)y * row_bytes + (size_t)x0 * (size_t)stride + alpha_offset;
 		for (int x = x0; x < x1; x++) {
-			if (p_img->get_pixel(x, y).a > p_alpha_threshold) {
+			if (*p >= min_opaque_byte) {
 				return true;
 			}
+			p += stride;
 		}
 	}
 	return false;
 }
 
-// Rescued from TextureRegionEditor::_update_autoslice().
+// O(W*H) Disjoint-Set (Union-Find) connected-component alpha slicer over direct scanline pointers
+// using a 2px Chebyshev neighborhood matching legacy grow(1.5f) merge semantics, sorted deterministically row-major.
 static Vector<Rect2i> autoslice_image_alpha(const Ref<Image> &p_img, float p_alpha_threshold, int p_min_size, int p_padding) {
-	List<Rect2> rects;
-	const int w = p_img->get_width();
-	const int h = p_img->get_height();
+	Vector<Rect2i> result;
+	if (p_img.is_null() || p_img->is_empty()) {
+		return result;
+	}
+
+	const int min_opaque_byte = alpha_threshold_to_min_opaque_byte(p_alpha_threshold);
+	if (min_opaque_byte > 255) {
+		return result;
+	}
+
+	int stride = 0;
+	int alpha_offset = 0;
+	bool always_opaque = false;
+	Ref<Image> scan_img = prepare_alpha_scan_image(p_img, stride, alpha_offset, always_opaque);
+	if (scan_img.is_null()) {
+		return result;
+	}
+
+	const int w = scan_img->get_width();
+	const int h = scan_img->get_height();
+	if (w <= 0 || h <= 0) {
+		return result;
+	}
+
+	if (always_opaque) {
+		if (w >= p_min_size && h >= p_min_size) {
+			result.push_back(Rect2i(0, 0, w, h));
+		}
+		return result;
+	}
+
+	const uint8_t *data = scan_img->ptr();
+	if (!data || scan_img->get_data_size() < (int64_t)w * (int64_t)h * stride) {
+		return result;
+	}
+
+	struct DSUComponent {
+		int32_t parent;
+		int32_t min_x;
+		int32_t min_y;
+		int32_t max_x;
+		int32_t max_y;
+	};
+
+	LocalVector<DSUComponent> comps;
+	comps.reserve(256);
+
+	auto find_root = [&](int32_t p_id) -> int32_t {
+		int32_t r = p_id;
+		while (comps[r].parent != r) {
+			r = comps[r].parent;
+		}
+		while (comps[p_id].parent != r) {
+			int32_t next = comps[p_id].parent;
+			comps[p_id].parent = r;
+			p_id = next;
+		}
+		return r;
+	};
+
+	auto union_roots = [&](int32_t p_a, int32_t p_b) -> int32_t {
+		int32_t ra = find_root(p_a);
+		int32_t rb = find_root(p_b);
+		if (ra == rb) {
+			return ra;
+		}
+		if (ra > rb) {
+			SWAP(ra, rb);
+		}
+		comps[rb].parent = ra;
+		comps[ra].min_x = MIN(comps[ra].min_x, comps[rb].min_x);
+		comps[ra].min_y = MIN(comps[ra].min_y, comps[rb].min_y);
+		comps[ra].max_x = MAX(comps[ra].max_x, comps[rb].max_x);
+		comps[ra].max_y = MAX(comps[ra].max_y, comps[rb].max_y);
+		return ra;
+	};
+
+	// 3-row rolling label buffer (Chebyshev radius 2: checks rows y, y-1, y-2).
+	LocalVector<int32_t> row_buf;
+	row_buf.resize((uint32_t)(w * 3));
+	std::memset(row_buf.ptr(), 0xFF, (size_t)w * 3 * sizeof(int32_t));
+	int32_t *prev2 = row_buf.ptr();
+	int32_t *prev1 = prev2 + w;
+	int32_t *curr = prev1 + w;
+
+	const size_t row_bytes = (size_t)w * (size_t)stride;
 
 	for (int y = 0; y < h; y++) {
-		for (int x = 0; x < w; x++) {
-			if (p_img->get_pixel(x, y).a > p_alpha_threshold) {
-				bool found = false;
-				for (Rect2 &E : rects) {
-					Rect2 grown = E.grow(1.5f);
-					if (grown.has_point(Point2(x, y))) {
-						E.expand_to(Point2(x, y));
-						E.expand_to(Point2(x + 1, y + 1));
-						x = int(E.position.x + E.size.x) - 1;
-						bool merged = true;
-						while (merged) {
-							merged = false;
-							bool queue_erase = false;
-							for (List<Rect2>::Element *F = rects.front(); F; F = F->next()) {
-								if (queue_erase) {
-									rects.erase(F->prev());
-									queue_erase = false;
-								}
-								if (F->get() == E) {
-									continue;
-								}
-								if (E.grow(1.0f).intersects(F->get())) {
-									E.expand_to(F->get().position);
-									E.expand_to(F->get().position + F->get().size);
-									if (F->prev()) {
-										F = F->prev();
-										rects.erase(F->next());
-									} else {
-										queue_erase = true;
-									}
-									merged = true;
-								}
-							}
-							if (queue_erase && rects.front()) {
-								rects.erase(rects.front());
-							}
-						}
-						found = true;
-						break;
+		std::memset(curr, 0xFF, (size_t)w * sizeof(int32_t));
+		const uint8_t *alpha_row = data + (size_t)y * row_bytes + alpha_offset;
+
+		int x = 0;
+		while (x < w) {
+			while (x < w && alpha_row[(size_t)x * (size_t)stride] < min_opaque_byte) {
+				x++;
+			}
+			if (x >= w) {
+				break;
+			}
+			const int rx0 = x;
+			x++;
+			while (x < w && alpha_row[(size_t)x * (size_t)stride] >= min_opaque_byte) {
+				x++;
+			}
+			const int rx1 = x - 1;
+
+			int32_t root = -1;
+			if (rx0 >= 2 && curr[rx0 - 2] >= 0) {
+				root = find_root(curr[rx0 - 2]);
+			}
+
+			const int nx0 = MAX(0, rx0 - 2);
+			const int nx1 = MIN(w - 1, rx1 + 2);
+			if (y >= 1) {
+				for (int nx = nx0; nx <= nx1; nx++) {
+					const int32_t nl = prev1[nx];
+					if (nl >= 0) {
+						root = (root < 0) ? find_root(nl) : union_roots(root, nl);
 					}
 				}
-				if (!found) {
-					rects.push_back(Rect2(x, y, 1, 1));
+			}
+			if (y >= 2) {
+				for (int nx = nx0; nx <= nx1; nx++) {
+					const int32_t nl = prev2[nx];
+					if (nl >= 0) {
+						root = (root < 0) ? find_root(nl) : union_roots(root, nl);
+					}
+				}
+			}
+
+			if (root < 0) {
+				root = (int32_t)comps.size();
+				comps.push_back({ root, rx0, y, rx1, y });
+			} else {
+				DSUComponent &c = comps[root];
+				if (rx0 < c.min_x) {
+					c.min_x = rx0;
+				}
+				if (rx1 > c.max_x) {
+					c.max_x = rx1;
+				}
+				if (y < c.min_y) {
+					c.min_y = y;
+				}
+				if (y > c.max_y) {
+					c.max_y = y;
+				}
+			}
+
+			for (int fx = rx0; fx <= rx1; fx++) {
+				curr[fx] = root;
+			}
+		}
+
+		int32_t *old_prev2 = prev2;
+		prev2 = prev1;
+		prev1 = curr;
+		curr = old_prev2;
+	}
+
+	for (uint32_t i = 0; i < comps.size(); i++) {
+		if (comps[i].parent != (int32_t)i) {
+			continue;
+		}
+		const int rx = MAX(0, comps[i].min_x - p_padding);
+		const int ry = MAX(0, comps[i].min_y - p_padding);
+		const int rx2 = MIN(w, comps[i].max_x + 1 + p_padding);
+		const int ry2 = MIN(h, comps[i].max_y + 1 + p_padding);
+		const int rw = rx2 - rx;
+		const int rh = ry2 - ry;
+		if (rw >= p_min_size && rh >= p_min_size) {
+			result.push_back(Rect2i(rx, ry, rw, rh));
+		}
+	}
+
+	// Deterministic row-major sort (strict weak ordering by Y then X, followed by visual row-band X sort).
+	if (result.size() > 1) {
+		Rect2i *rw_ptr = result.ptrw();
+		std::sort(rw_ptr, rw_ptr + result.size(), [](const Rect2i &a, const Rect2i &b) {
+			if (a.position.y != b.position.y) {
+				return a.position.y < b.position.y;
+			}
+			if (a.position.x != b.position.x) {
+				return a.position.x < b.position.x;
+			}
+			if (a.size.y != b.size.y) {
+				return a.size.y < b.size.y;
+			}
+			return a.size.x < b.size.x;
+		});
+
+		// Group vertically overlapping sprites into visual rows and order each row left-to-right.
+		int row_start = 0;
+		int row_max_y = rw_ptr[0].position.y + rw_ptr[0].size.y;
+		for (int i = 1; i <= result.size(); i++) {
+			bool in_row = false;
+			if (i < result.size()) {
+				int cy = rw_ptr[i].position.y + rw_ptr[i].size.y / 2;
+				in_row = (cy < row_max_y);
+			}
+			if (in_row) {
+				row_max_y = MAX(row_max_y, rw_ptr[i].position.y + rw_ptr[i].size.y);
+			} else {
+				if (i - row_start > 1) {
+					std::sort(rw_ptr + row_start, rw_ptr + i, [](const Rect2i &a, const Rect2i &b) {
+						if (a.position.x != b.position.x) {
+							return a.position.x < b.position.x;
+						}
+						return a.position.y < b.position.y;
+					});
+				}
+				if (i < result.size()) {
+					row_start = i;
+					row_max_y = rw_ptr[i].position.y + rw_ptr[i].size.y;
 				}
 			}
 		}
 	}
 
-	Vector<Rect2i> result;
-	for (const Rect2 &r : rects) {
-		int rx = MAX(0, int(r.position.x) - p_padding);
-		int ry = MAX(0, int(r.position.y) - p_padding);
-		int rx2 = MIN(w, int(r.position.x + r.size.x) + p_padding);
-		int ry2 = MIN(h, int(r.position.y + r.size.y) + p_padding);
-		int rw = rx2 - rx;
-		int rh = ry2 - ry;
-		if (rw >= p_min_size && rh >= p_min_size) {
-			result.push_back(Rect2i(rx, ry, rw, rh));
+	return result;
+}
+
+static int64_t compute_raw_deterministic_uid_hash(const String &p_canonical_res_path) {
+	CharString utf8 = p_canonical_res_path.utf8();
+	unsigned char hash[32] = {};
+	CryptoCore::sha256(reinterpret_cast<const uint8_t *>(utf8.get_data()), utf8.length(), hash);
+
+	uint64_t raw = (uint64_t(hash[0]) << 56) |
+			(uint64_t(hash[1]) << 48) |
+			(uint64_t(hash[2]) << 40) |
+			(uint64_t(hash[3]) << 32) |
+			(uint64_t(hash[4]) << 24) |
+			(uint64_t(hash[5]) << 16) |
+			(uint64_t(hash[6]) << 8) |
+			uint64_t(hash[7]);
+
+	int64_t uid = int64_t(raw & 0x7FFFFFFFFFFFFFFFULL);
+	if (uid <= 0) {
+		uid = 1;
+	}
+	return uid;
+}
+
+static thread_local const HashMap<String, int64_t> *s_prehashed_uids = nullptr;
+
+struct PrehashBatchData {
+	const Vector<String> *canonical_paths = nullptr;
+	LocalVector<int64_t> hashes;
+};
+
+static void prehash_uid_worker(void *p_userdata, uint32_t p_index) {
+	PrehashBatchData *data = static_cast<PrehashBatchData *>(p_userdata);
+	data->hashes[p_index] = compute_raw_deterministic_uid_hash((*data->canonical_paths)[p_index]);
+}
+
+class ScopedPrehashedUIDs {
+	const HashMap<String, int64_t> *prev = nullptr;
+	HashMap<String, int64_t> cache;
+	bool active = false;
+
+public:
+	explicit ScopedPrehashedUIDs(const Vector<String> &p_canonical_paths) {
+		if (p_canonical_paths.size() < 4) {
+			return;
+		}
+		PrehashBatchData batch;
+		batch.canonical_paths = &p_canonical_paths;
+		batch.hashes.resize((uint32_t)p_canonical_paths.size());
+
+		if (WorkerThreadPool::get_singleton()) {
+			WorkerThreadPool::GroupID gid = WorkerThreadPool::get_singleton()->add_native_group_task(
+					&prehash_uid_worker, &batch, p_canonical_paths.size(), -1, true, "AssetService::prehash_uids");
+			WorkerThreadPool::get_singleton()->wait_for_group_task_completion(gid);
+		} else {
+			for (uint32_t i = 0; i < (uint32_t)p_canonical_paths.size(); i++) {
+				prehash_uid_worker(&batch, i);
+			}
+		}
+
+		cache.reserve((uint32_t)p_canonical_paths.size());
+		for (int i = 0; i < p_canonical_paths.size(); i++) {
+			cache.insert(p_canonical_paths[i], batch.hashes[i]);
+		}
+
+		prev = s_prehashed_uids;
+		s_prehashed_uids = &cache;
+		active = true;
+	}
+
+	~ScopedPrehashedUIDs() {
+		if (active) {
+			s_prehashed_uids = prev;
 		}
 	}
-	return result;
+};
+
+static void collect_project_files_recursive(const String &p_dir_res, Vector<String> &r_out) {
+	Ref<DirAccess> da = DirAccess::open(p_dir_res);
+	if (da.is_null()) {
+		return;
+	}
+	if (p_dir_res != "res://" && da->file_exists(".gdignore")) {
+		return;
+	}
+	da->list_dir_begin();
+	while (true) {
+		String item = da->get_next();
+		if (item.is_empty()) {
+			break;
+		}
+		if (item == "." || item == ".." || item.begins_with(".")) {
+			continue;
+		}
+		String child = (p_dir_res == "res://") ? ("res://" + item) : p_dir_res.path_join(item);
+		if (da->current_is_dir()) {
+			collect_project_files_recursive(child, r_out);
+		} else if (!item.ends_with(".import") && !item.ends_with(".uid")) {
+			r_out.push_back(normalize_canonical_res_path(child));
+		}
+	}
+	da->list_dir_end();
+}
+
+static Dictionary make_asset_timing_dict(uint64_t p_scan_usec, uint64_t p_import_usec, uint64_t p_uid_save_usec, uint64_t p_total_usec) {
+	Dictionary timing;
+	timing["scan_usec"] = (int64_t)p_scan_usec;
+	timing["import_usec"] = (int64_t)p_import_usec;
+	timing["uid_save_usec"] = (int64_t)p_uid_save_usec;
+	timing["total_usec"] = (int64_t)p_total_usec;
+	return timing;
 }
 
 } // namespace
@@ -417,22 +779,15 @@ ResourceUID::ID AssetService::compute_deterministic_uid(const String &p_res_path
 	}
 	canonical = normalize_canonical_res_path(canonical);
 
-	CharString utf8 = canonical.utf8();
-	unsigned char hash[32] = {};
-	CryptoCore::sha256(reinterpret_cast<const uint8_t *>(utf8.get_data()), utf8.length(), hash);
-
-	uint64_t raw = (uint64_t(hash[0]) << 56) |
-			(uint64_t(hash[1]) << 48) |
-			(uint64_t(hash[2]) << 40) |
-			(uint64_t(hash[3]) << 32) |
-			(uint64_t(hash[4]) << 24) |
-			(uint64_t(hash[5]) << 16) |
-			(uint64_t(hash[6]) << 8) |
-			uint64_t(hash[7]);
-
-	int64_t uid = int64_t(raw & 0x7FFFFFFFFFFFFFFFULL);
+	int64_t uid = 0;
+	if (s_prehashed_uids) {
+		const int64_t *found = s_prehashed_uids->getptr(canonical);
+		if (found) {
+			uid = *found;
+		}
+	}
 	if (uid <= 0) {
-		uid = 1;
+		uid = compute_raw_deterministic_uid_hash(canonical);
 	}
 
 	ResourceUID *ruid = ResourceUID::get_singleton();
@@ -940,6 +1295,7 @@ AuthoringOpResult AssetService::execute(const String &p_cmd, const Dictionary &p
 }
 
 AuthoringOpResult AssetService::_cmd_scan(const Dictionary &p_args, AuthoringContext &p_ctx) {
+	const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 	const bool deterministic_uid = p_args.has("deterministic_uid") ? bool(p_args["deterministic_uid"]) : true;
 	const bool full = p_args.has("full") ? bool(p_args["full"]) : true;
 
@@ -954,21 +1310,33 @@ AuthoringOpResult AssetService::_cmd_scan(const Dictionary &p_args, AuthoringCon
 		return AuthoringOpResult::failure("INTERNAL_ERROR", "asset.scan", "EditorFileSystem singleton could not be initialized.");
 	}
 
+	const uint64_t t_scan0 = OS::get_singleton()->get_ticks_usec();
+	Vector<String> prehash_paths;
+	if (deterministic_uid) {
+		collect_project_files_recursive("res://", prehash_paths);
+	}
+	ScopedPrehashedUIDs prehash_scope(prehash_paths);
+
 	efs->set_use_threads(false);
 	if (full || efs->doing_first_scan()) {
 		efs->scan();
 	} else {
 		efs->scan_changes();
 	}
+	const uint64_t scan_usec = OS::get_singleton()->get_ticks_usec() - t_scan0;
 
+	uint64_t uid_save_usec = 0;
 	if (ResourceUID::get_singleton()) {
+		const uint64_t t_uid0 = OS::get_singleton()->get_ticks_usec();
 		ResourceUID::get_singleton()->save_to_cache();
+		uid_save_usec = OS::get_singleton()->get_ticks_usec() - t_uid0;
 	}
 
 	int imported_count = 0;
 	int uid_count = 0;
 	Array files;
 	int total = count_efs_files(efs->get_filesystem(), imported_count, uid_count, &files);
+	const uint64_t total_usec = OS::get_singleton()->get_ticks_usec() - t_total0;
 
 	Dictionary res;
 	res["scanned"] = true;
@@ -978,11 +1346,14 @@ AuthoringOpResult AssetService::_cmd_scan(const Dictionary &p_args, AuthoringCon
 	res["uid_count"] = uid_count;
 	res["uid_cache_file"] = ResourceUID::get_cache_file();
 	res["files"] = files;
+	res["timing_usec"] = make_asset_timing_dict(scan_usec, 0, uid_save_usec, total_usec);
 	return AuthoringOpResult::success(res);
 }
 
-Error AssetService::_import_single_file(const String &p_res_path, const String &p_custom_importer, const Dictionary &p_options, bool p_deterministic_uid, bool p_regenerate_uid, AuthoringContext &p_ctx, Dictionary &r_info, String &r_error_msg) {
-	_ensure_ready_internal(p_ctx, p_deterministic_uid);
+Error AssetService::_import_single_file(const String &p_res_path, const String &p_custom_importer, const Dictionary &p_options, bool p_deterministic_uid, bool p_regenerate_uid, AuthoringContext &p_ctx, Dictionary &r_info, String &r_error_msg, bool p_save_uid_cache, bool p_ensure_ready, uint64_t *r_uid_save_usec) {
+	if (p_ensure_ready) {
+		_ensure_ready_internal(p_ctx, p_deterministic_uid);
+	}
 
 	if (!FileAccess::exists(p_res_path)) {
 		r_error_msg = vformat("Source asset does not exist: '%s'.", p_res_path);
@@ -1178,7 +1549,13 @@ Error AssetService::_import_single_file(const String &p_res_path, const String &
 		} else {
 			ResourceUID::get_singleton()->add_id(final_uid, p_res_path);
 		}
-		ResourceUID::get_singleton()->save_to_cache();
+		if (p_save_uid_cache) {
+			const uint64_t t_uid0 = OS::get_singleton()->get_ticks_usec();
+			ResourceUID::get_singleton()->save_to_cache();
+			if (r_uid_save_usec) {
+				*r_uid_save_usec += OS::get_singleton()->get_ticks_usec() - t_uid0;
+			}
+		}
 	}
 
 	Array deps = collect_dependencies_array(p_res_path, false);
@@ -1195,6 +1572,7 @@ Error AssetService::_import_single_file(const String &p_res_path, const String &
 }
 
 AuthoringOpResult AssetService::_cmd_import(const Dictionary &p_args, AuthoringContext &p_ctx) {
+	const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 	const String raw_path = p_args.get("path", "");
 	const String res_path = canonicalize_res_path(raw_path, p_ctx);
 	if (res_path.is_empty() || !res_path.begins_with("res://") || res_path == "res://") {
@@ -1207,6 +1585,7 @@ AuthoringOpResult AssetService::_cmd_import(const Dictionary &p_args, AuthoringC
 	const bool deterministic_uid = p_args.has("deterministic_uid") ? bool(p_args["deterministic_uid"]) : true;
 	const bool regenerate_uid = p_args.has("regenerate_uid") ? bool(p_args["regenerate_uid"]) : false;
 
+	const uint64_t t_scan0 = OS::get_singleton()->get_ticks_usec();
 	// If external src_path is given, copy it into res_path first (with full transaction tracking).
 	if (!src_path.is_empty()) {
 		String src_abs = src_path;
@@ -1237,18 +1616,27 @@ AuthoringOpResult AssetService::_cmd_import(const Dictionary &p_args, AuthoringC
 			return AuthoringOpResult::failure("IO_ERROR", res_path, copy_err);
 		}
 	}
+	_ensure_ready_internal(p_ctx, deterministic_uid);
+	const uint64_t scan_usec = OS::get_singleton()->get_ticks_usec() - t_scan0;
 
+	const uint64_t t_imp0 = OS::get_singleton()->get_ticks_usec();
+	uint64_t uid_save_usec = 0;
 	Dictionary info;
 	String err_msg;
-	Error err = _import_single_file(res_path, importer, options, deterministic_uid, regenerate_uid, p_ctx, info, err_msg);
+	Error err = _import_single_file(res_path, importer, options, deterministic_uid, regenerate_uid, p_ctx, info, err_msg, true, false, &uid_save_usec);
 	if (err != OK) {
 		String code = (err == ERR_FILE_NOT_FOUND) ? "FILE_NOT_FOUND" : (err == ERR_INVALID_PARAMETER ? "INVALID_ARGS" : "IMPORT_FAILED");
 		return AuthoringOpResult::failure(code, res_path, err_msg);
 	}
+	const uint64_t imp_elapsed = OS::get_singleton()->get_ticks_usec() - t_imp0;
+	const uint64_t import_usec = imp_elapsed >= uid_save_usec ? (imp_elapsed - uid_save_usec) : 0;
+	const uint64_t total_usec = OS::get_singleton()->get_ticks_usec() - t_total0;
+	info["timing_usec"] = make_asset_timing_dict(scan_usec, import_usec, uid_save_usec, total_usec);
 	return AuthoringOpResult::success(info);
 }
 
 AuthoringOpResult AssetService::_cmd_reimport(const Dictionary &p_args, AuthoringContext &p_ctx) {
+	const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 	Vector<String> paths;
 	if (p_args.has("paths") && p_args["paths"].get_type() == Variant::ARRAY) {
 		Array arr = p_args["paths"];
@@ -1273,21 +1661,45 @@ AuthoringOpResult AssetService::_cmd_reimport(const Dictionary &p_args, Authorin
 	const Dictionary options = p_args.get("options", Dictionary());
 	const bool deterministic_uid = p_args.has("deterministic_uid") ? bool(p_args["deterministic_uid"]) : true;
 
+	const uint64_t t_scan0 = OS::get_singleton()->get_ticks_usec();
+	_ensure_ready_internal(p_ctx, deterministic_uid);
+	Vector<String> empty_paths;
+	ScopedPrehashedUIDs prehash_scope(deterministic_uid ? paths : empty_paths);
+	const uint64_t scan_usec = OS::get_singleton()->get_ticks_usec() - t_scan0;
+
+	const uint64_t t_imp0 = OS::get_singleton()->get_ticks_usec();
 	Array reimported;
+	bool any_uid_updated = false;
 	for (const String &path : paths) {
 		Dictionary info;
 		String err_msg;
-		Error err = _import_single_file(path, importer, options, deterministic_uid, false, p_ctx, info, err_msg);
+		Error err = _import_single_file(path, importer, options, deterministic_uid, false, p_ctx, info, err_msg, false, false, nullptr);
 		if (err != OK) {
+			if (!p_ctx.atomic_batch && any_uid_updated && ResourceUID::get_singleton()) {
+				ResourceUID::get_singleton()->save_to_cache();
+			}
 			String code = (err == ERR_FILE_NOT_FOUND) ? "FILE_NOT_FOUND" : (err == ERR_INVALID_PARAMETER ? "INVALID_ARGS" : "IMPORT_FAILED");
 			return AuthoringOpResult::failure(code, path, err_msg);
 		}
+		if (info.has("uid_int") && int64_t(info["uid_int"]) != int64_t(ResourceUID::INVALID_ID)) {
+			any_uid_updated = true;
+		}
 		reimported.push_back(info);
 	}
+	const uint64_t import_usec = OS::get_singleton()->get_ticks_usec() - t_imp0;
+
+	uint64_t uid_save_usec = 0;
+	if (any_uid_updated && ResourceUID::get_singleton()) {
+		const uint64_t t_uid0 = OS::get_singleton()->get_ticks_usec();
+		ResourceUID::get_singleton()->save_to_cache();
+		uid_save_usec = OS::get_singleton()->get_ticks_usec() - t_uid0;
+	}
+	const uint64_t total_usec = OS::get_singleton()->get_ticks_usec() - t_total0;
 
 	Dictionary res;
 	res["reimported"] = reimported;
 	res["count"] = reimported.size();
+	res["timing_usec"] = make_asset_timing_dict(scan_usec, import_usec, uid_save_usec, total_usec);
 	return AuthoringOpResult::success(res);
 }
 
@@ -1749,19 +2161,27 @@ AuthoringOpResult AssetService::_cmd_slice_sprite_sheet(const Dictionary &p_args
 			}
 		}
 
+		Ref<Image> scan_img = image;
+		if (skip_empty) {
+			int scan_stride = 0;
+			int scan_alpha_offset = 0;
+			bool scan_always_opaque = false;
+			scan_img = prepare_alpha_scan_image(image, scan_stride, scan_alpha_offset, scan_always_opaque);
+		}
+
 		if (p_args.has("frames") && p_args["frames"].get_type() == Variant::ARRAY) {
 			Array frame_indices = p_args["frames"];
 			for (int i = 0; i < frame_indices.size(); i++) {
 				int idx = int(frame_indices[i]);
 				if (idx >= 0 && idx < grid_all.size()) {
-					if (!skip_empty || image_rect_has_opaque_pixel(image, grid_all[idx], alpha_threshold)) {
+					if (!skip_empty || image_rect_has_opaque_pixel(scan_img, grid_all[idx], alpha_threshold)) {
 						regions.push_back(grid_all[idx]);
 					}
 				}
 			}
 		} else {
 			for (const Rect2i &rect : grid_all) {
-				if (!skip_empty || image_rect_has_opaque_pixel(image, rect, alpha_threshold)) {
+				if (!skip_empty || image_rect_has_opaque_pixel(scan_img, rect, alpha_threshold)) {
 					regions.push_back(rect);
 				}
 			}
@@ -1770,23 +2190,6 @@ AuthoringOpResult AssetService::_cmd_slice_sprite_sheet(const Dictionary &p_args
 		const int min_size = p_args.has("min_size") ? MAX(1, int(p_args["min_size"])) : 1;
 		const int padding = p_args.has("padding") ? MAX(0, int(p_args["padding"])) : 0;
 		regions = autoslice_image_alpha(image, alpha_threshold, min_size, padding);
-
-		// Deterministic row-major sort (group by vertical overlap, then left-to-right).
-		if (regions.size() > 1) {
-			std::sort(regions.ptrw(), regions.ptrw() + regions.size(), [](const Rect2i &a, const Rect2i &b) {
-				int a_cy = a.position.y + a.size.y / 2;
-				int b_cy = b.position.y + b.size.y / 2;
-				bool same_row = (a_cy >= b.position.y && a_cy <= b.position.y + b.size.y) ||
-						(b_cy >= a.position.y && b_cy <= a.position.y + a.size.y);
-				if (same_row) {
-					if (a.position.x != b.position.x) {
-						return a.position.x < b.position.x;
-					}
-					return a.position.y < b.position.y;
-				}
-				return a.position.y < b.position.y;
-			});
-		}
 	} else {
 		return AuthoringOpResult::failure("INVALID_ARGS", "mode", "Invalid slice mode; expected 'grid', 'alpha', or 'autoslice'.");
 	}

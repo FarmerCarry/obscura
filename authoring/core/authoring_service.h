@@ -9,10 +9,13 @@
 #pragma once
 
 #include "core/string/ustring.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/vector.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
+
+#include <cstdint>
 
 class AuthoringSession;
 
@@ -51,7 +54,34 @@ struct AuthoringContext {
 	int current_op_index = 0;
 	bool dry_run = false;
 	bool atomic_batch = true;
+	bool reuse_open_scene_in_place = false;
+	bool defer_scene_save = false;
 	AuthoringSession *session = nullptr; // open scenes, dirty state, transactional journal/rollback
+};
+
+struct CompiledPropRule {
+	enum TypeTag : uint8_t {
+		TYPE_ANY = 0,
+		TYPE_STRING,
+		TYPE_BOOLEAN,
+		TYPE_INTEGER,
+		TYPE_NUMBER,
+		TYPE_ARRAY,
+		TYPE_OBJECT,
+	};
+
+	TypeTag type = TYPE_ANY;
+	bool has_enum = false;
+	bool has_raw_schema = false;
+	Vector<Variant> enum_values;
+	Dictionary raw_schema;
+};
+
+struct CompiledCommandSchema {
+	bool empty = true;
+	bool additional_properties = true;
+	Vector<String> required_keys;
+	HashMap<String, CompiledPropRule> properties;
 };
 
 struct AuthoringCommandSpec {
@@ -86,6 +116,9 @@ public:
 	static AuthoringService *find_service_for_command(const String &p_cmd);
 	static AuthoringService *find_service_by_domain(const String &p_domain);
 	static bool find_command_spec(const String &p_cmd, AuthoringCommandSpec &r_spec);
+	static bool resolve_command(const String &p_cmd, AuthoringService **r_service, const AuthoringCommandSpec **r_spec, const CompiledCommandSchema **r_compiled = nullptr);
+	static const CompiledCommandSchema *find_compiled_schema(const String &p_cmd);
+	static int get_command_count();
 	static Vector<AuthoringCommandSpec> get_all_command_specs();
 	static Vector<AuthoringService *> get_services();
 

@@ -18,6 +18,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
+#include "core/templates/local_vector.h"
 #include "modules/tilemap/tile_map_layer.h"
 #include "modules/tilemap/tile_set.h"
 #include "scene/main/node.h"
@@ -392,19 +393,95 @@ static Ref<Texture2D> load_texture_flexible(const AuthoringContext &p_ctx, const
 	return tex;
 }
 
+static int alpha_threshold_to_min_opaque_byte(float p_alpha_threshold) {
+	if (p_alpha_threshold < 0.0f) {
+		return 0;
+	}
+	if (p_alpha_threshold >= 1.0f) {
+		return 256;
+	}
+	int b = CLAMP((int)Math::floor(p_alpha_threshold * 255.0f), 0, 255);
+	while (b <= 255 && (float(b) / 255.0f) <= p_alpha_threshold) {
+		b++;
+	}
+	while (b > 0 && (float(b - 1) / 255.0f) > p_alpha_threshold) {
+		b--;
+	}
+	return b;
+}
+
+static Ref<Image> prepare_alpha_scan_image(const Ref<Image> &p_img, int &r_stride, int &r_alpha_offset, bool &r_always_opaque) {
+	r_stride = 0;
+	r_alpha_offset = 0;
+	r_always_opaque = false;
+	if (p_img.is_null() || p_img->is_empty()) {
+		return Ref<Image>();
+	}
+	const Image::Format fmt = p_img->get_format();
+	if (fmt == Image::FORMAT_RGBA8) {
+		r_stride = 4;
+		r_alpha_offset = 3;
+		return p_img;
+	}
+	if (fmt == Image::FORMAT_LA8) {
+		r_stride = 2;
+		r_alpha_offset = 1;
+		return p_img;
+	}
+	if (fmt == Image::FORMAT_RGB8 || fmt == Image::FORMAT_L8 || fmt == Image::FORMAT_R8 || fmt == Image::FORMAT_RG8 || fmt == Image::FORMAT_RGB565) {
+		r_always_opaque = true;
+		return p_img;
+	}
+	Ref<Image> tmp = p_img->duplicate();
+	if (tmp.is_null()) {
+		return Ref<Image>();
+	}
+	if (tmp->is_compressed() && tmp->decompress() != OK) {
+		return Ref<Image>();
+	}
+	tmp->convert(Image::FORMAT_RGBA8);
+	r_stride = 4;
+	r_alpha_offset = 3;
+	return tmp;
+}
+
 static bool region_has_opaque_pixels(const Ref<Texture2D> &p_texture, const Ref<Image> &p_image, const Rect2i &p_region, float p_alpha_threshold) {
 	if (p_image.is_valid() && !p_image->is_empty()) {
-		int img_w = p_image->get_width();
-		int img_h = p_image->get_height();
-		int x0 = MAX(0, p_region.position.x);
-		int y0 = MAX(0, p_region.position.y);
-		int x1 = MIN(img_w, p_region.get_end().x);
-		int y1 = MIN(img_h, p_region.get_end().y);
+		const int min_opaque_byte = alpha_threshold_to_min_opaque_byte(p_alpha_threshold);
+		if (min_opaque_byte > 255) {
+			return false;
+		}
+		int stride = 0;
+		int alpha_offset = 0;
+		bool always_opaque = false;
+		Ref<Image> scan_img = prepare_alpha_scan_image(p_image, stride, alpha_offset, always_opaque);
+		if (scan_img.is_null()) {
+			return false;
+		}
+		const int img_w = scan_img->get_width();
+		const int img_h = scan_img->get_height();
+		const int x0 = MAX(0, p_region.position.x);
+		const int y0 = MAX(0, p_region.position.y);
+		const int x1 = MIN(img_w, p_region.get_end().x);
+		const int y1 = MIN(img_h, p_region.get_end().y);
+		if (x0 >= x1 || y0 >= y1) {
+			return false;
+		}
+		if (always_opaque) {
+			return true;
+		}
+		const uint8_t *data = scan_img->ptr();
+		if (!data || scan_img->get_data_size() < (int64_t)img_w * (int64_t)img_h * stride) {
+			return false;
+		}
+		const size_t row_bytes = (size_t)img_w * (size_t)stride;
 		for (int y = y0; y < y1; y++) {
+			const uint8_t *p = data + (size_t)y * row_bytes + (size_t)x0 * (size_t)stride + alpha_offset;
 			for (int x = x0; x < x1; x++) {
-				if (p_image->get_pixel(x, y).a > p_alpha_threshold) {
+				if (*p >= min_opaque_byte) {
 					return true;
 				}
+				p += stride;
 			}
 		}
 		return false;
@@ -832,6 +909,13 @@ static AuthoringOpResult cmd_tileset_auto_slice_atlas(const Dictionary &p_args, 
 	atlas_source->set_texture_region_size(region_size);
 
 	// Exact cell-by-cell pixel alpha scanning algorithm from TileSetAtlasSourceEditor::_auto_create_tiles.
+	Ref<Image> scan_img = img;
+	if (img.is_valid() && !img->is_empty()) {
+		int dummy_stride = 0;
+		int dummy_alpha_offset = 0;
+		bool dummy_always_opaque = false;
+		scan_img = prepare_alpha_scan_image(img, dummy_stride, dummy_alpha_offset, dummy_always_opaque);
+	}
 	Size2i grid_size = atlas_source->get_atlas_grid_size();
 	Array created_coords;
 	for (int y = 0; y < grid_size.y; y++) {
@@ -839,7 +923,7 @@ static AuthoringOpResult cmd_tileset_auto_slice_atlas(const Dictionary &p_args, 
 			Vector2i coords(x, y);
 			if (atlas_source->get_tile_at_coords(coords) == TileSetSource::INVALID_ATLAS_COORDS) {
 				Rect2i region(margins + (coords * (region_size + separation)), region_size);
-				if (region_has_opaque_pixels(texture, img, region, alpha_threshold)) {
+				if (region_has_opaque_pixels(texture, scan_img, region, alpha_threshold)) {
 					atlas_source->create_tile(coords);
 					created_coords.push_back(vec2i_to_array(coords));
 				}
@@ -910,9 +994,11 @@ static AuthoringOpResult cmd_tileset_prune_empty_tiles(const Dictionary &p_args,
 			continue;
 		}
 		Ref<Image> img = texture->get_image();
-		if (img.is_valid() && img->is_compressed()) {
-			img = img->duplicate();
-			img->decompress();
+		if (img.is_valid() && !img->is_empty()) {
+			int dummy_stride = 0;
+			int dummy_alpha_offset = 0;
+			bool dummy_always_opaque = false;
+			img = prepare_alpha_scan_image(img, dummy_stride, dummy_alpha_offset, dummy_always_opaque);
 		}
 
 		Vector2i margins = atlas_source->get_margins();
@@ -1007,18 +1093,31 @@ static AuthoringOpResult cmd_tileset_merge_atlases(const Dictionary &p_args, Aut
 	int max_columns = MAX(1, (int)p_args.get("max_columns", 20));
 	bool delete_originals = p_args.get("delete_originals", false);
 
-	// Exact algorithm rescued from AtlasMergingDialog::_generate_merged.
-	Ref<Image> output_image = Image::create_empty(1, 1, false, Image::FORMAT_RGBA8);
-
+	// 2-Pass atlas merge algorithm (exact layout from AtlasMergingDialog::_generate_merged,
+	// with single final Image::create_empty allocation eliminating O(T^2) crop() reallocations).
 	Vector2i new_texture_region_size;
 	for (int source_index = 0; source_index < atlas_sources.size(); source_index++) {
 		new_texture_region_size = new_texture_region_size.max(atlas_sources[source_index]->get_texture_region_size());
 	}
 
+	struct AtlasBlitOp {
+		int source_index = 0;
+		Rect2i src_rect;
+		Vector2i dst_pos;
+	};
+
+	Vector<Ref<Image>> input_images;
+	input_images.resize(atlas_sources.size());
 	Vector<HashMap<Vector2i, Vector2i>> merged_mapping;
+	merged_mapping.resize(atlas_sources.size());
+	LocalVector<AtlasBlitOp> blit_ops;
+
 	Vector2i atlas_offset;
 	int line_height = 0;
+	int max_w = 1;
+	int max_h = 1;
 
+	// Pass 1: Prepare input images, compute tile placements & blit plan, and track final (max_w, max_h).
 	for (int source_index = 0; source_index < atlas_sources.size(); source_index++) {
 		const Ref<TileSetAtlasSource> &atlas_source = atlas_sources[source_index];
 		Ref<Image> input_image = atlas_source->get_texture()->get_image();
@@ -1033,11 +1132,11 @@ static AuthoringOpResult cmd_tileset_merge_atlases(const Dictionary &p_args, Aut
 			input_image = input_image->duplicate();
 			input_image->convert(Image::FORMAT_RGBA8);
 		}
+		input_images.write[source_index] = input_image;
 
-		merged_mapping.push_back(HashMap<Vector2i, Vector2i>());
 		Vector2i atlas_size;
-
-		for (int tile_index = 0; tile_index < atlas_source->get_tiles_count(); tile_index++) {
+		const int tiles_count = atlas_source->get_tiles_count();
+		for (int tile_index = 0; tile_index < tiles_count; tile_index++) {
 			Vector2i tile_id = atlas_source->get_tile_id(tile_index);
 			Vector2i size_in_atlas = atlas_source->get_tile_size_in_atlas(tile_id);
 			atlas_size = atlas_size.max(tile_id + size_in_atlas);
@@ -1046,7 +1145,8 @@ static AuthoringOpResult cmd_tileset_merge_atlases(const Dictionary &p_args, Aut
 			int columns = atlas_source->get_tile_animation_columns(tile_id);
 			Vector2i anim_separation = atlas_source->get_tile_animation_separation(tile_id);
 
-			for (int frame = 0; frame < atlas_source->get_tile_animation_frames_count(tile_id); frame++) {
+			const int frame_count = atlas_source->get_tile_animation_frames_count(tile_id);
+			for (int frame = 0; frame < frame_count; frame++) {
 				Rect2i src_rect = atlas_source->get_tile_texture_region(tile_id, frame);
 				Vector2i new_position = new_tile_rect_in_atlas.position * new_texture_region_size;
 
@@ -1063,10 +1163,9 @@ static AuthoringOpResult cmd_tileset_merge_atlases(const Dictionary &p_args, Aut
 				}
 
 				Rect2i dst_rect_wide(new_position, new_tile_rect_in_atlas.size * new_texture_region_size);
-				if (dst_rect_wide.get_end().x > output_image->get_width() || dst_rect_wide.get_end().y > output_image->get_height()) {
-					output_image->crop(MAX(dst_rect_wide.get_end().x, output_image->get_width()), MAX(dst_rect_wide.get_end().y, output_image->get_height()));
-				}
-				output_image->blit_rect(input_image, src_rect, dst_rect_wide.get_center() - src_rect.size / 2);
+				max_w = MAX(max_w, dst_rect_wide.get_end().x);
+				max_h = MAX(max_h, dst_rect_wide.get_end().y);
+				blit_ops.push_back({ source_index, src_rect, dst_rect_wide.get_center() - src_rect.size / 2 });
 			}
 
 			merged_mapping.write[source_index][tile_id] = new_tile_rect_in_atlas.position;
@@ -1079,6 +1178,13 @@ static AuthoringOpResult cmd_tileset_merge_atlases(const Dictionary &p_args, Aut
 			atlas_offset.y += line_height;
 			line_height = 0;
 		}
+	}
+
+	// Pass 2: Allocate final output image once and blit all frames.
+	Ref<Image> output_image = Image::create_empty(max_w, max_h, false, Image::FORMAT_RGBA8);
+	for (uint32_t bi = 0; bi < blit_ops.size(); bi++) {
+		const AtlasBlitOp &op = blit_ops[bi];
+		output_image->blit_rect(input_images[op.source_index], op.src_rect, op.dst_pos);
 	}
 
 	String out_tex_res = resolve_res_path(p_ctx, output_texture_path);
@@ -1113,6 +1219,36 @@ static AuthoringOpResult cmd_tileset_merge_atlases(const Dictionary &p_args, Aut
 	int next_id = ts->get_next_source_id();
 	ts->add_source(merged, next_id);
 
+	// Hoist static TileData storage property list & ClassDB default values once outside the per-tile copy loop.
+	struct CachedTileDataProp {
+		StringName name;
+		Variant default_value;
+		bool is_script = false;
+	};
+	LocalVector<CachedTileDataProp> cached_tile_props;
+	{
+		List<PropertyInfo> static_props;
+		ClassDB::get_property_list("TileData", &static_props);
+		for (const PropertyInfo &property : static_props) {
+			if (!(property.usage & PROPERTY_USAGE_STORAGE)) {
+				continue;
+			}
+			CachedTileDataProp entry;
+			entry.name = property.name;
+			entry.default_value = ClassDB::class_get_default_property_value("TileData", property.name);
+			entry.is_script = (property.name == "script");
+			cached_tile_props.push_back(entry);
+		}
+	}
+	const int occlusion_layers_count = ts->get_occlusion_layers_count();
+#ifndef PHYSICS_2D_DISABLED
+	const int physics_layers_count = ts->get_physics_layers_count();
+#endif
+#ifndef NAVIGATION_2D_DISABLED
+	const int navigation_layers_count = ts->get_navigation_layers_count();
+#endif
+	const int custom_data_layers_count = ts->get_custom_data_layers_count();
+
 	int merged_tiles_count = 0;
 	Array mapping_out;
 	for (int source_index = 0; source_index < atlas_sources.size(); source_index++) {
@@ -1142,21 +1278,100 @@ static AuthoringOpResult cmd_tileset_merge_atlases(const Dictionary &p_args, Aut
 				TileData *src_tile_data = atlas_source->get_tile_data(tile_mapping.key, alt_id);
 				TileData *dst_tile_data = merged->get_tile_data(tile_mapping.value, dst_alt_id);
 				if (src_tile_data && dst_tile_data) {
-					List<PropertyInfo> properties;
-					src_tile_data->get_property_list(&properties);
-					for (const PropertyInfo &property : properties) {
-						if (!(property.usage & PROPERTY_USAGE_STORAGE)) {
-							continue;
+					if (src_tile_data->get_script_instance() != nullptr) {
+						List<PropertyInfo> properties;
+						src_tile_data->get_property_list(&properties);
+						for (const PropertyInfo &property : properties) {
+							if (!(property.usage & PROPERTY_USAGE_STORAGE)) {
+								continue;
+							}
+							Variant value = src_tile_data->get(property.name);
+							Variant default_value = ClassDB::class_get_default_property_value("TileData", property.name);
+							if (default_value.get_type() != Variant::NIL && bool(Variant::evaluate(Variant::OP_EQUAL, value, default_value))) {
+								continue;
+							}
+							if (property.name == "script" && value.is_null()) {
+								continue;
+							}
+							dst_tile_data->set(property.name, value);
 						}
-						Variant value = src_tile_data->get(property.name);
-						Variant default_value = ClassDB::class_get_default_property_value("TileData", property.name);
-						if (default_value.get_type() != Variant::NIL && bool(Variant::evaluate(Variant::OP_EQUAL, value, default_value))) {
-							continue;
+					} else {
+						// Copy hoisted static ClassDB TileData properties.
+						for (uint32_t pi = 0; pi < cached_tile_props.size(); pi++) {
+							const CachedTileDataProp &prop = cached_tile_props[pi];
+							Variant value = src_tile_data->get(prop.name);
+							if (prop.default_value.get_type() != Variant::NIL && bool(Variant::evaluate(Variant::OP_EQUAL, value, prop.default_value))) {
+								continue;
+							}
+							if (prop.is_script && value.is_null()) {
+								continue;
+							}
+							dst_tile_data->set(prop.name, value);
 						}
-						if (property.name == "script" && value.is_null()) {
-							continue;
+
+						// Copy dynamic TileSet-layered TileData properties directly without per-tile get_property_list().
+						for (int l = 0; l < occlusion_layers_count; l++) {
+							const int occ_count = src_tile_data->get_occluder_polygons_count(l);
+							if (occ_count > 0) {
+								dst_tile_data->set_occluder_polygons_count(l, occ_count);
+								for (int p = 0; p < occ_count; p++) {
+									Ref<OccluderPolygon2D> occ = src_tile_data->get_occluder_polygon(l, p);
+									if (occ.is_valid()) {
+										dst_tile_data->set_occluder_polygon(l, p, occ);
+									}
+								}
+							}
 						}
-						dst_tile_data->set(property.name, value);
+
+#ifndef PHYSICS_2D_DISABLED
+						for (int l = 0; l < physics_layers_count; l++) {
+							const Vector2 lv = src_tile_data->get_constant_linear_velocity(l);
+							if (lv != Vector2()) {
+								dst_tile_data->set_constant_linear_velocity(l, lv);
+							}
+							const real_t av = src_tile_data->get_constant_angular_velocity(l);
+							if (av != 0.0) {
+								dst_tile_data->set_constant_angular_velocity(l, av);
+							}
+							const int poly_count = src_tile_data->get_collision_polygons_count(l);
+							if (poly_count > 0) {
+								dst_tile_data->set_collision_polygons_count(l, poly_count);
+								for (int p = 0; p < poly_count; p++) {
+									dst_tile_data->set_collision_polygon_points(l, p, src_tile_data->get_collision_polygon_points(l, p));
+									dst_tile_data->set_collision_polygon_one_way(l, p, src_tile_data->is_collision_polygon_one_way(l, p));
+									dst_tile_data->set_collision_polygon_one_way_margin(l, p, src_tile_data->get_collision_polygon_one_way_margin(l, p));
+								}
+							}
+						}
+#endif // PHYSICS_2D_DISABLED
+
+						if (src_tile_data->get_terrain_set() >= 0) {
+							for (int b = 0; b < TileSet::CELL_NEIGHBOR_MAX; b++) {
+								const TileSet::CellNeighbor bit = TileSet::CellNeighbor(b);
+								if (src_tile_data->is_valid_terrain_peering_bit(bit)) {
+									const int pv = src_tile_data->get_terrain_peering_bit(bit);
+									if (pv != -1) {
+										dst_tile_data->set_terrain_peering_bit(bit, pv);
+									}
+								}
+							}
+						}
+
+#ifndef NAVIGATION_2D_DISABLED
+						for (int l = 0; l < navigation_layers_count; l++) {
+							Ref<NavigationPolygon> np = src_tile_data->get_navigation_polygon(l);
+							if (np.is_valid()) {
+								dst_tile_data->set_navigation_polygon(l, np);
+							}
+						}
+#endif // NAVIGATION_2D_DISABLED
+
+						for (int l = 0; l < custom_data_layers_count; l++) {
+							Variant cv = src_tile_data->get_custom_data_by_layer_id(l);
+							if (cv != Variant()) {
+								dst_tile_data->set_custom_data_by_layer_id(l, cv);
+							}
+						}
 					}
 				}
 			}
@@ -1532,11 +1747,38 @@ static TileMapLayer *find_tilemap_layer(SceneHandle &p_handle, const String &p_n
 	return layer;
 }
 
+static bool read_flat_int_arg(const Variant &p_v, int &r_out) {
+	const Variant::Type t = p_v.get_type();
+	if (t == Variant::INT) {
+		r_out = (int)(int64_t)p_v;
+		return true;
+	}
+	if (t == Variant::FLOAT) {
+		const double d = (double)p_v;
+		if (Math::is_finite(d) && Math::floor(d) == d) {
+			r_out = (int)(int64_t)d;
+			return true;
+		}
+	}
+	return false;
+}
+
 static AuthoringOpResult cmd_tilemap_set_cells(const Dictionary &p_args, AuthoringContext &p_ctx) {
 	String scene_path = p_args.get("scene_path", "");
 	String node_path = p_args.get("node_path", ".");
-	if (scene_path.is_empty() || !p_args.has("cells") || p_args["cells"].get_type() != Variant::ARRAY) {
-		return AuthoringOpResult::failure("INVALID_ARGS", "tilemap.set_cells", "Requires 'scene_path' and 'cells' array.");
+	const bool has_cells = p_args.has("cells") && p_args["cells"].get_type() != Variant::NIL;
+	const bool has_cells_flat = p_args.has("cells_flat") && p_args["cells_flat"].get_type() != Variant::NIL;
+	if (scene_path.is_empty() || (!has_cells && !has_cells_flat)) {
+		return AuthoringOpResult::failure("INVALID_ARGS", "tilemap.set_cells", "Requires 'scene_path' and either 'cells' or 'cells_flat' array.");
+	}
+	if (has_cells && p_args["cells"].get_type() != Variant::ARRAY) {
+		return AuthoringOpResult::failure("INVALID_ARGS", "cells", "'cells' must be an array of cell objects.");
+	}
+	if (has_cells_flat) {
+		const Variant::Type ft = p_args["cells_flat"].get_type();
+		if (ft != Variant::ARRAY && ft != Variant::PACKED_INT32_ARRAY && ft != Variant::PACKED_INT64_ARRAY) {
+			return AuthoringOpResult::failure("INVALID_ARGS", "cells_flat", "'cells_flat' must be an integer array with stride 6 [x, y, source_id, atlas_x, atlas_y, alt_tile, ...].");
+		}
 	}
 
 	SceneHandle handle;
@@ -1559,29 +1801,98 @@ static AuthoringOpResult cmd_tilemap_set_cells(const Dictionary &p_args, Authori
 		layer->set_tile_set(ts);
 	}
 
-	Array cells = p_args["cells"];
 	int set_count = 0;
-	for (int i = 0; i < cells.size(); i++) {
-		if (cells[i].get_type() != Variant::DICTIONARY) {
-			return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d]", i), "Each cell entry must be an object {pos, source_id, atlas_coords, alternative_tile}.");
-		}
-		Dictionary cd = cells[i];
-		Vector2i pos;
-		if (!parse_vec2i(cd.get("pos", Variant()), pos)) {
-			return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d].pos", i), "Cell 'pos' must be [x, y].");
-		}
-		int source_id = cd.has("source_id") ? (int)cd["source_id"] : 0;
-		if (source_id == TileSet::INVALID_SOURCE) {
-			layer->erase_cell(pos);
-		} else {
-			Vector2i atlas_coords(0, 0);
-			if (cd.has("atlas_coords") && !parse_vec2i(cd["atlas_coords"], atlas_coords)) {
-				return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d].atlas_coords", i), "Cell 'atlas_coords' must be [ax, ay].");
+
+	if (has_cells_flat) {
+		const Variant &flat_v = p_args["cells_flat"];
+		if (flat_v.get_type() == Variant::PACKED_INT32_ARRAY) {
+			PackedInt32Array flat = flat_v;
+			if ((flat.size() % 6) != 0) {
+				return AuthoringOpResult::failure("INVALID_ARGS", "cells_flat", vformat("'cells_flat' length (%d) must be a multiple of 6 [x, y, source_id, atlas_x, atlas_y, alt_tile].", flat.size()));
 			}
-			int alt = (int)cd.get("alternative_tile", 0);
-			layer->set_cell(pos, source_id, atlas_coords, alt);
+			const int32_t *ptr = flat.ptr();
+			const int count = flat.size() / 6;
+			for (int i = 0; i < count; i++) {
+				const int base = i * 6;
+				const Vector2i pos(ptr[base + 0], ptr[base + 1]);
+				const int source_id = ptr[base + 2];
+				if (source_id == TileSet::INVALID_SOURCE) {
+					layer->erase_cell(pos);
+				} else {
+					layer->set_cell(pos, source_id, Vector2i(ptr[base + 3], ptr[base + 4]), ptr[base + 5]);
+				}
+				set_count++;
+			}
+		} else if (flat_v.get_type() == Variant::PACKED_INT64_ARRAY) {
+			PackedInt64Array flat = flat_v;
+			if ((flat.size() % 6) != 0) {
+				return AuthoringOpResult::failure("INVALID_ARGS", "cells_flat", vformat("'cells_flat' length (%d) must be a multiple of 6 [x, y, source_id, atlas_x, atlas_y, alt_tile].", flat.size()));
+			}
+			const int64_t *ptr = flat.ptr();
+			const int count = flat.size() / 6;
+			for (int i = 0; i < count; i++) {
+				const int base = i * 6;
+				const Vector2i pos((int)ptr[base + 0], (int)ptr[base + 1]);
+				const int source_id = (int)ptr[base + 2];
+				if (source_id == TileSet::INVALID_SOURCE) {
+					layer->erase_cell(pos);
+				} else {
+					layer->set_cell(pos, source_id, Vector2i((int)ptr[base + 3], (int)ptr[base + 4]), (int)ptr[base + 5]);
+				}
+				set_count++;
+			}
+		} else {
+			Array flat = flat_v;
+			if ((flat.size() % 6) != 0) {
+				return AuthoringOpResult::failure("INVALID_ARGS", "cells_flat", vformat("'cells_flat' length (%d) must be a multiple of 6 [x, y, source_id, atlas_x, atlas_y, alt_tile].", flat.size()));
+			}
+			const int count = flat.size() / 6;
+			for (int i = 0; i < count; i++) {
+				const int base = i * 6;
+				int x = 0, y = 0, source_id = 0, ax = 0, ay = 0, alt = 0;
+				if (!read_flat_int_arg(flat[base + 0], x) ||
+						!read_flat_int_arg(flat[base + 1], y) ||
+						!read_flat_int_arg(flat[base + 2], source_id) ||
+						!read_flat_int_arg(flat[base + 3], ax) ||
+						!read_flat_int_arg(flat[base + 4], ay) ||
+						!read_flat_int_arg(flat[base + 5], alt)) {
+					return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells_flat[%d]", base), "All elements of 'cells_flat' must be integers.");
+				}
+				const Vector2i pos(x, y);
+				if (source_id == TileSet::INVALID_SOURCE) {
+					layer->erase_cell(pos);
+				} else {
+					layer->set_cell(pos, source_id, Vector2i(ax, ay), alt);
+				}
+				set_count++;
+			}
 		}
-		set_count++;
+	}
+
+	if (has_cells) {
+		Array cells = p_args["cells"];
+		for (int i = 0; i < cells.size(); i++) {
+			if (cells[i].get_type() != Variant::DICTIONARY) {
+				return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d]", i), "Each cell entry must be an object {pos, source_id, atlas_coords, alternative_tile}.");
+			}
+			Dictionary cd = cells[i];
+			Vector2i pos;
+			if (!parse_vec2i(cd.get("pos", Variant()), pos)) {
+				return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d].pos", i), "Cell 'pos' must be [x, y].");
+			}
+			int source_id = cd.has("source_id") ? (int)cd["source_id"] : 0;
+			if (source_id == TileSet::INVALID_SOURCE) {
+				layer->erase_cell(pos);
+			} else {
+				Vector2i atlas_coords(0, 0);
+				if (cd.has("atlas_coords") && !parse_vec2i(cd["atlas_coords"], atlas_coords)) {
+					return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d].atlas_coords", i), "Cell 'atlas_coords' must be [ax, ay].");
+				}
+				int alt = (int)cd.get("alternative_tile", 0);
+				layer->set_cell(pos, source_id, atlas_coords, alt);
+			}
+			set_count++;
+		}
 	}
 
 	Error err = save_scene_handle(p_ctx, handle);
@@ -2087,9 +2398,10 @@ Vector<AuthoringCommandSpec> TileMapService::get_command_specs() const {
 		Dictionary props;
 		props["scene_path"] = string_prop("res:// path to the .tscn scene.");
 		props["node_path"] = string_prop("Node path to the TileMapLayer inside the scene (default '.').");
-		props["cells"] = array_prop(object(cell_props, req("pos")), "List of cells to place or erase.");
+		props["cells"] = array_prop(object(cell_props, req("pos")), "List of cells to place or erase (optional if 'cells_flat' is provided).");
+		props["cells_flat"] = array_prop(integer_prop(), "Optional flat packed integer array of cells [x, y, source_id, atlas_x, atlas_y, alt_tile, ...] (stride 6).");
 		props["tileset_path"] = string_prop("Optional TileSet .tres path to assign to the TileMapLayer.");
-		s.args_schema = object(props, req("scene_path", "cells"));
+		s.args_schema = object(props, req("scene_path"));
 		s.result_schema = object();
 		specs.push_back(s);
 	}

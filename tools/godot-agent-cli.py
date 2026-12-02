@@ -75,6 +75,7 @@ def send_over_socket(endpoint: str, payload: Dict[str, Any], timeout: float = 12
     kind, target = parse_socket_endpoint(endpoint)
     if kind == "tcp":
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     else:
         if not hasattr(socket, "AF_UNIX"):
             raise RuntimeError("AF_UNIX sockets are not supported by this Python build.")

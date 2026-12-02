@@ -23,6 +23,8 @@ class Camera3D;
 // and unlocked deterministic fast-step simulation service (`sim.*`).
 class SimCaptureService : public AuthoringService {
 private:
+	static SimCaptureService *singleton;
+
 	SubViewport *sim_viewport = nullptr;
 	ObjectID sim_viewport_id;
 	Node *sim_root = nullptr;
@@ -34,7 +36,32 @@ private:
 	double sim_time = 0.0;
 	bool has_captured_once = false;
 
-	// Cached auxiliary pass shaders/materials (released cleanly in shutdown()).
+	// Simulation & capture timing telemetry snapshot fields.
+	int64_t last_step_ticks = 0;
+	uint64_t last_step_physics_usec = 0;
+	double last_usec_per_tick = 0.0;
+	uint64_t last_capture_total_usec = 0;
+	Dictionary last_pass_usec;
+
+	// Bounded circular Chrome Trace / Perfetto span ring (2,048 entries).
+	struct TraceSpan {
+		String name;
+		String cat;
+		uint64_t ts_usec = 0;
+		uint64_t dur_usec = 0;
+		int64_t pid = 0;
+		int64_t tid = 0;
+		Dictionary args;
+	};
+	static constexpr int MAX_TRACE_EVENTS = 2048;
+	Vector<TraceSpan> trace_events;
+	int trace_head = 0;
+	int trace_count = 0;
+
+	// Cached auxiliary pass shaders/materials/environment (released cleanly in shutdown()).
+	Ref<Environment> cached_flat_env;
+	Vector<Ref<ShaderMaterial>> node_id_3d_pool;
+	Vector<Ref<ShaderMaterial>> node_id_2d_pool;
 	Ref<Shader> depth_shader;
 	Ref<ShaderMaterial> depth_material;
 	Ref<Shader> normal_shader;
@@ -46,6 +73,8 @@ private:
 	void _ensure_shaders();
 	void _release_shaders();
 	void _stop_sim();
+	void _destroy_viewport();
+	void _record_trace_span(const String &p_name, const String &p_cat, uint64_t p_ts_usec, uint64_t p_dur_usec, const Dictionary &p_args = Dictionary(), int64_t p_tid = 0);
 
 	Node *_resolve_sim_node(const String &p_node_path) const;
 	void _inject_input_event(const Dictionary &p_input);
@@ -54,10 +83,6 @@ private:
 
 	// Capture helpers.
 	Ref<Image> _readback_viewport_image();
-	bool _capture_rgb(const String &p_out_path, double p_step, Dictionary &r_info, String &r_err);
-	bool _capture_depth(const String &p_out_path, const Dictionary &p_args, Dictionary &r_info, String &r_err);
-	bool _capture_normal(const String &p_out_path, Dictionary &r_info, String &r_err);
-	bool _capture_node_id_mask(const String &p_out_path, Dictionary &r_info, Dictionary &r_legend, String &r_err);
 
 	static Dictionary _node_to_tree_dict(Node *p_node, Node *p_root, int p_depth, int p_max_depth, const Vector<String> &p_props);
 	static Dictionary _node_to_detail_dict(Node *p_node, Node *p_root, const Vector<String> &p_props);
@@ -73,8 +98,12 @@ private:
 	AuthoringOpResult _cmd_eval(const Dictionary &p_args, AuthoringContext &p_ctx);
 
 public:
-	SimCaptureService() = default;
+	SimCaptureService();
 	virtual ~SimCaptureService() override;
+
+	static SimCaptureService *get_singleton() { return singleton; }
+	static Dictionary get_telemetry_snapshot();
+	static Array get_trace_events(bool p_clear = false);
 
 	virtual String get_domain() const override { return "sim"; }
 	virtual Vector<AuthoringCommandSpec> get_command_specs() const override;

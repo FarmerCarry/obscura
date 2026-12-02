@@ -18,6 +18,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
+#include "core/os/os.h"
 #include "core/templates/hash_map.h"
 #include "modules/modules_enabled.gen.h"
 #include "scene/2d/navigation/navigation_region_2d.h"
@@ -43,6 +44,15 @@
 #include "servers/rendering/rendering_server.h"
 
 namespace bake_svc_detail {
+
+static Dictionary make_bake_timing_dict(uint64_t p_load_usec, uint64_t p_compute_usec, uint64_t p_save_usec, uint64_t p_total_usec) {
+	Dictionary timing;
+	timing["load_usec"] = (int64_t)p_load_usec;
+	timing["compute_usec"] = (int64_t)p_compute_usec;
+	timing["save_usec"] = (int64_t)p_save_usec;
+	timing["total_usec"] = (int64_t)p_total_usec;
+	return timing;
+}
 
 static String to_res_path_safe(const AuthoringContext &p_ctx, const String &p_path) {
 	if (p_path.is_empty()) {
@@ -700,12 +710,14 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 #ifdef NAVIGATION_3D_DISABLED
 		return AuthoringOpResult::failure("MODULE_DISABLED", p_cmd, "3D navigation is disabled in this build.");
 #else
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String output_path = to_res_path_safe(p_ctx, p_args.get("output_path", ""));
 		bool clear_only = p_args.get("clear_only", false);
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedBakeScene edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -723,7 +735,9 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 			navmesh.instantiate();
 			region->set_navigation_mesh(navmesh);
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		if (clear_only) {
 			navmesh->clear();
 		} else {
@@ -737,25 +751,31 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		}
 
 		region->set_navigation_mesh(navmesh);
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		String saved_path = output_path;
 		if (saved_path.is_empty() && navmesh->get_path().is_resource_file()) {
 			saved_path = navmesh->get_path();
 		}
 		if (!saved_path.is_empty()) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			ensure_parent_dir(p_ctx, saved_path);
 			record_file_write(p_ctx, saved_path);
 			Error rerr = ResourceSaver::save(navmesh, saved_path, ResourceSaver::FLAG_CHANGE_PATH);
 			if (rerr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", saved_path, vformat("Failed to save NavigationMesh '%s' (err %d).", saved_path, (int)rerr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -764,6 +784,7 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		out["output_path"] = saved_path;
 		out["vertex_count"] = navmesh->get_vertices().size();
 		out["polygon_count"] = navmesh->get_polygon_count();
+		out["timing_usec"] = make_bake_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 #endif
 	}
@@ -773,12 +794,14 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 #ifdef NAVIGATION_2D_DISABLED
 		return AuthoringOpResult::failure("MODULE_DISABLED", p_cmd, "2D navigation is disabled in this build.");
 #else
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String output_path = to_res_path_safe(p_ctx, p_args.get("output_path", ""));
 		bool clear_only = p_args.get("clear_only", false);
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedBakeScene edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -796,7 +819,9 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 			navpoly.instantiate();
 			region->set_navigation_polygon(navpoly);
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		if (clear_only) {
 			navpoly->clear();
 		} else {
@@ -810,25 +835,31 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		}
 
 		region->set_navigation_polygon(navpoly);
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		String saved_path = output_path;
 		if (saved_path.is_empty() && navpoly->get_path().is_resource_file()) {
 			saved_path = navpoly->get_path();
 		}
 		if (!saved_path.is_empty()) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			ensure_parent_dir(p_ctx, saved_path);
 			record_file_write(p_ctx, saved_path);
 			Error rerr = ResourceSaver::save(navpoly, saved_path, ResourceSaver::FLAG_CHANGE_PATH);
 			if (rerr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", saved_path, vformat("Failed to save NavigationPolygon '%s' (err %d).", saved_path, (int)rerr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -838,18 +869,21 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		out["vertex_count"] = navpoly->get_vertices().size();
 		out["polygon_count"] = navpoly->get_polygon_count();
 		out["outline_count"] = navpoly->get_outline_count();
+		out["timing_usec"] = make_bake_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 #endif
 	}
 
 	// 3. bake.occluder_3d
 	if (p_cmd == "bake.occluder_3d") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String output_path = to_res_path_safe(p_ctx, p_args.get("output_path", ""));
 		String from_node_path = p_args.get("from_node_path", "");
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedBakeScene edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -879,7 +913,9 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 				output_path = edit.res_path.get_basename() + ".occ";
 			}
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		ensure_parent_dir(p_ctx, output_path);
 		record_file_write(p_ctx, output_path);
 
@@ -899,6 +935,7 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 			}
 			return AuthoringOpResult::failure(code, node_path, msg);
 		}
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
 		int vert_count = 0;
 		int idx_count = 0;
@@ -908,11 +945,14 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 			idx_count = baked_occ->get_indices().size();
 		}
 
+		uint64_t save_usec = 0;
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -922,17 +962,20 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		out["vertex_count"] = vert_count;
 		out["index_count"] = idx_count;
 		out["triangle_count"] = idx_count / 3;
+		out["timing_usec"] = make_bake_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
 	// 4. bake.voxel_gi
 	if (p_cmd == "bake.voxel_gi") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String output_path = to_res_path_safe(p_ctx, p_args.get("output_path", ""));
 		String from_node_path = p_args.get("from_node_path", "");
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedBakeScene edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -962,27 +1005,37 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 				output_path = edit.res_path.get_basename() + "." + String(vgi->get_name()) + "_data.res";
 			}
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		vgi->bake(from_node, false);
 
 		Ref<VoxelGIData> data = vgi->get_probe_data();
 		if (data.is_null()) {
 			return AuthoringOpResult::failure("BAKE_FAILED", node_path, "VoxelGI::bake() did not produce VoxelGIData (ensure GI_MODE_STATIC meshes exist inside bounds).");
 		}
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
-		ensure_parent_dir(p_ctx, output_path);
-		record_file_write(p_ctx, output_path);
-		data->set_path(output_path, true);
-		Error rerr = ResourceSaver::save(data, output_path, ResourceSaver::FLAG_CHANGE_PATH);
-		if (rerr != OK) {
-			return AuthoringOpResult::failure("SAVE_FAILED", output_path, vformat("Failed to save VoxelGIData '%s' (err %d).", output_path, (int)rerr));
+		uint64_t save_usec = 0;
+		{
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
+			ensure_parent_dir(p_ctx, output_path);
+			record_file_write(p_ctx, output_path);
+			data->set_path(output_path, true);
+			Error rerr = ResourceSaver::save(data, output_path, ResourceSaver::FLAG_CHANGE_PATH);
+			if (rerr != OK) {
+				return AuthoringOpResult::failure("SAVE_FAILED", output_path, vformat("Failed to save VoxelGIData '%s' (err %d).", output_path, (int)rerr));
+			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Vector3i est = vgi->get_estimated_cell_size();
@@ -998,6 +1051,7 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		out["estimated_cell_size"] = est_arr;
 		out["octree_bytes"] = data->get_octree_cells().size();
 		out["data_bytes"] = data->get_data_cells().size();
+		out["timing_usec"] = make_bake_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
@@ -1010,12 +1064,14 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 			return AuthoringOpResult::failure("GPU_REQUIRED", p_cmd, "LightmapGI baking requires an active GPU RenderingDevice (--rendering-driver vulkan or d3d12).");
 		}
 
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String output_path = to_res_path_safe(p_ctx, p_args.get("output_path", ""));
 		String from_node_path = p_args.get("from_node_path", "");
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedBakeScene edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1045,7 +1101,9 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 				output_path = edit.res_path.get_basename() + ".lmbake";
 			}
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		ensure_parent_dir(p_ctx, output_path);
 		record_file_write(p_ctx, output_path);
 		String base_exr = output_path.get_basename() + ".exr";
@@ -1057,17 +1115,21 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		if (berr != LightmapGI::BAKE_ERROR_OK) {
 			return AuthoringOpResult::failure(lightmap_bake_error_code(berr), node_path, lightmap_bake_error_message(berr));
 		}
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
 		Ref<LightmapGIData> data = lm->get_light_data();
 		int user_count = data.is_valid() ? data->get_user_count() : 0;
 		int tex_count = data.is_valid() ? data->get_lightmap_textures().size() : 0;
 		int probe_count = data.is_valid() ? data->get_capture_points().size() : 0;
 
+		uint64_t save_usec = 0;
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -1077,17 +1139,20 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		out["user_count"] = user_count;
 		out["texture_count"] = tex_count;
 		out["probe_count"] = probe_count;
+		out["timing_usec"] = make_bake_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 #endif
 	}
 
 	// 6. bake.particles_sdf_3d
 	if (p_cmd == "bake.particles_sdf_3d") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String output_path = to_res_path_safe(p_ctx, p_args.get("output_path", ""));
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedBakeScene edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1099,7 +1164,9 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		if (!col_sdf) {
 			return AuthoringOpResult::failure("NODE_NOT_FOUND", node_path, vformat("GPUParticlesCollisionSDF3D not found at '%s'.", node_path));
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		Ref<Image> bake_img = col_sdf->bake();
 		if (bake_img.is_null() || bake_img->is_empty()) {
 			return AuthoringOpResult::failure("BAKE_NO_GEOMETRY", node_path, "No visible meshes matching bake_mask detected inside GPUParticlesCollisionSDF3D extents.");
@@ -1108,69 +1175,77 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		int depth = MAX(1, (int)bake_img->get_meta("depth", 1));
 		int width = bake_img->get_width();
 		int slice_height = MAX(1, bake_img->get_height() / depth);
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
 		if (output_path.is_empty()) {
 			output_path = edit.res_path.get_basename() + "." + String(col_sdf->get_name()) + "_sdf.res";
 		}
 
-		ensure_parent_dir(p_ctx, output_path);
-		record_file_write(p_ctx, output_path);
+		uint64_t save_usec = 0;
+		{
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
+			ensure_parent_dir(p_ctx, output_path);
+			record_file_write(p_ctx, output_path);
 
-		if (output_path.get_extension().to_lower() == "exr") {
-			Ref<ConfigFile> config;
-			config.instantiate();
-			String import_path = output_path + ".import";
-			if (FileAccess::exists(import_path)) {
-				config->load(import_path);
-			}
-			config->set_value("remap", "importer", "3d_texture");
-			config->set_value("remap", "type", "CompressedTexture3D");
-			if (!config->has_section_key("params", "compress/mode")) {
-				config->set_value("params", "compress/mode", 3);
-			}
-			config->set_value("params", "compress/channel_pack", 1);
-			config->set_value("params", "mipmaps/generate", false);
-			config->set_value("params", "slices/horizontal", 1);
-			config->set_value("params", "slices/vertical", depth);
-			record_file_write(p_ctx, import_path);
-			config->save(import_path);
+			if (output_path.get_extension().to_lower() == "exr") {
+				Ref<ConfigFile> config;
+				config.instantiate();
+				String import_path = output_path + ".import";
+				if (FileAccess::exists(import_path)) {
+					config->load(import_path);
+				}
+				config->set_value("remap", "importer", "3d_texture");
+				config->set_value("remap", "type", "CompressedTexture3D");
+				if (!config->has_section_key("params", "compress/mode")) {
+					config->set_value("params", "compress/mode", 3);
+				}
+				config->set_value("params", "compress/channel_pack", 1);
+				config->set_value("params", "mipmaps/generate", false);
+				config->set_value("params", "slices/horizontal", 1);
+				config->set_value("params", "slices/vertical", depth);
+				record_file_write(p_ctx, import_path);
+				config->save(import_path);
 
-			Error eerr = bake_img->save_exr(output_path, false);
-			if (eerr != OK) {
-				return AuthoringOpResult::failure("SAVE_FAILED", output_path, vformat("Failed to save SDF EXR '%s' (err %d).", output_path, (int)eerr));
-			}
+				Error eerr = bake_img->save_exr(output_path, false);
+				if (eerr != OK) {
+					return AuthoringOpResult::failure("SAVE_FAILED", output_path, vformat("Failed to save SDF EXR '%s' (err %d).", output_path, (int)eerr));
+				}
 
-			ScopedResourceImportHook import_hook(p_ctx);
-			ResourceLoader::import(output_path);
-			Ref<Texture3D> imported = ResourceLoader::load(output_path, "Texture3D");
-			if (imported.is_valid()) {
-				col_sdf->set_texture(imported);
+				ScopedResourceImportHook import_hook(p_ctx);
+				ResourceLoader::import(output_path);
+				Ref<Texture3D> imported = ResourceLoader::load(output_path, "Texture3D");
+				if (imported.is_valid()) {
+					col_sdf->set_texture(imported);
+				}
+			} else {
+				Vector<Ref<Image>> slices;
+				slices.resize(depth);
+				for (int z = 0; z < depth; z++) {
+					Ref<Image> slice = bake_img->get_region(Rect2i(0, z * slice_height, width, slice_height));
+					slices.write[z] = slice;
+				}
+				Ref<ImageTexture3D> tex3d;
+				tex3d.instantiate();
+				Error cerr = tex3d->create(bake_img->get_format(), width, slice_height, depth, false, slices);
+				if (cerr != OK) {
+					return AuthoringOpResult::failure("TEXTURE_CREATE_FAILED", output_path, vformat("ImageTexture3D::create() failed (err %d).", (int)cerr));
+				}
+				Error rerr = ResourceSaver::save(tex3d, output_path, ResourceSaver::FLAG_CHANGE_PATH);
+				if (rerr != OK) {
+					return AuthoringOpResult::failure("SAVE_FAILED", output_path, vformat("Failed to save ImageTexture3D '%s' (err %d).", output_path, (int)rerr));
+				}
+				col_sdf->set_texture(tex3d);
 			}
-		} else {
-			Vector<Ref<Image>> slices;
-			slices.resize(depth);
-			for (int z = 0; z < depth; z++) {
-				Ref<Image> slice = bake_img->get_region(Rect2i(0, z * slice_height, width, slice_height));
-				slices.write[z] = slice;
-			}
-			Ref<ImageTexture3D> tex3d;
-			tex3d.instantiate();
-			Error cerr = tex3d->create(bake_img->get_format(), width, slice_height, depth, false, slices);
-			if (cerr != OK) {
-				return AuthoringOpResult::failure("TEXTURE_CREATE_FAILED", output_path, vformat("ImageTexture3D::create() failed (err %d).", (int)cerr));
-			}
-			Error rerr = ResourceSaver::save(tex3d, output_path, ResourceSaver::FLAG_CHANGE_PATH);
-			if (rerr != OK) {
-				return AuthoringOpResult::failure("SAVE_FAILED", output_path, vformat("Failed to save ImageTexture3D '%s' (err %d).", output_path, (int)rerr));
-			}
-			col_sdf->set_texture(tex3d);
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -1180,11 +1255,13 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		out["width"] = width;
 		out["height"] = slice_height;
 		out["depth"] = depth;
+		out["timing_usec"] = make_bake_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
 	// 7. bake.mesh_library
 	if (p_cmd == "bake.mesh_library") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String output_path = to_res_path_safe(p_ctx, p_args.get("output_path", ""));
 		bool merge = p_args.get("merge", false);
@@ -1194,6 +1271,7 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 			return AuthoringOpResult::failure("INVALID_ARGS", "output_path", "output_path must be non-empty.");
 		}
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedBakeScene edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1211,7 +1289,9 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		if (!merge) {
 			library->clear();
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		Array items_summary;
 		for (int i = 0; i < edit.root->get_child_count(); i++) {
 			parse_mesh_library_node(library, edit.root->get_child(i), merge, apply_xforms, items_summary);
@@ -1222,19 +1302,23 @@ AuthoringOpResult BakeService::execute(const String &p_cmd, const Dictionary &p_
 		}
 
 		library->set_meta("_editor_source_scene", edit.res_path);
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 		ensure_parent_dir(p_ctx, output_path);
 		record_file_write(p_ctx, output_path);
 		Error serr = ResourceSaver::save(library, output_path, ResourceSaver::FLAG_CHANGE_PATH);
 		if (serr != OK) {
 			return AuthoringOpResult::failure("SAVE_FAILED", output_path, vformat("Failed to save MeshLibrary '%s' (err %d).", output_path, (int)serr));
 		}
+		const uint64_t save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 
 		Dictionary out;
 		out["scene_path"] = edit.res_path;
 		out["output_path"] = output_path;
 		out["item_count"] = library->get_item_count();
 		out["items"] = items_summary;
+		out["timing_usec"] = make_bake_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 

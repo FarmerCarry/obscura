@@ -277,11 +277,38 @@ static bool attach_optional_mesh_library(const AuthoringContext &p_ctx, GridMap 
 	return true;
 }
 
+static bool read_flat_int_arg(const Variant &p_v, int &r_out) {
+	const Variant::Type t = p_v.get_type();
+	if (t == Variant::INT) {
+		r_out = (int)(int64_t)p_v;
+		return true;
+	}
+	if (t == Variant::FLOAT) {
+		const double d = (double)p_v;
+		if (Math::is_finite(d) && Math::floor(d) == d) {
+			r_out = (int)(int64_t)d;
+			return true;
+		}
+	}
+	return false;
+}
+
 static AuthoringOpResult cmd_gridmap_set_cells(const Dictionary &p_args, AuthoringContext &p_ctx) {
 	String scene_path = p_args.get("scene_path", "");
 	String node_path = p_args.get("node_path", ".");
-	if (scene_path.is_empty() || !p_args.has("cells") || p_args["cells"].get_type() != Variant::ARRAY) {
-		return AuthoringOpResult::failure("INVALID_ARGS", "gridmap.set_cells", "Requires 'scene_path' and 'cells' array.");
+	const bool has_cells = p_args.has("cells") && p_args["cells"].get_type() != Variant::NIL;
+	const bool has_cells_flat = p_args.has("cells_flat") && p_args["cells_flat"].get_type() != Variant::NIL;
+	if (scene_path.is_empty() || (!has_cells && !has_cells_flat)) {
+		return AuthoringOpResult::failure("INVALID_ARGS", "gridmap.set_cells", "Requires 'scene_path' and either 'cells' or 'cells_flat' array.");
+	}
+	if (has_cells && p_args["cells"].get_type() != Variant::ARRAY) {
+		return AuthoringOpResult::failure("INVALID_ARGS", "cells", "'cells' must be an array of cell objects.");
+	}
+	if (has_cells_flat) {
+		const Variant::Type ft = p_args["cells_flat"].get_type();
+		if (ft != Variant::ARRAY && ft != Variant::PACKED_INT32_ARRAY && ft != Variant::PACKED_INT64_ARRAY) {
+			return AuthoringOpResult::failure("INVALID_ARGS", "cells_flat", "'cells_flat' must be an integer array with stride 5 [x, y, z, item, orientation, ...].");
+		}
 	}
 
 	SceneHandle handle;
@@ -299,27 +326,89 @@ static AuthoringOpResult cmd_gridmap_set_cells(const Dictionary &p_args, Authori
 		return err_res;
 	}
 
-	Array cells = p_args["cells"];
 	int set_count = 0;
-	for (int i = 0; i < cells.size(); i++) {
-		if (cells[i].get_type() != Variant::DICTIONARY) {
-			return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d]", i), "Each cell entry must be an object {pos:[x,y,z], item|item_name, orientation?}.");
+
+	if (has_cells_flat) {
+		const Variant &flat_v = p_args["cells_flat"];
+		if (flat_v.get_type() == Variant::PACKED_INT32_ARRAY) {
+			PackedInt32Array flat = flat_v;
+			if ((flat.size() % 5) != 0) {
+				return AuthoringOpResult::failure("INVALID_ARGS", "cells_flat", vformat("'cells_flat' length (%d) must be a multiple of 5 [x, y, z, item, orientation].", flat.size()));
+			}
+			const int32_t *ptr = flat.ptr();
+			const int count = flat.size() / 5;
+			for (int i = 0; i < count; i++) {
+				const int base = i * 5;
+				const int orientation = ptr[base + 4];
+				if (orientation < 0 || orientation >= 24) {
+					return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells_flat[%d]", base + 4), "Cell 'orientation' must be an orthogonal index in 0..23.");
+				}
+				gm->set_cell_item(Vector3i(ptr[base + 0], ptr[base + 1], ptr[base + 2]), ptr[base + 3], orientation);
+				set_count++;
+			}
+		} else if (flat_v.get_type() == Variant::PACKED_INT64_ARRAY) {
+			PackedInt64Array flat = flat_v;
+			if ((flat.size() % 5) != 0) {
+				return AuthoringOpResult::failure("INVALID_ARGS", "cells_flat", vformat("'cells_flat' length (%d) must be a multiple of 5 [x, y, z, item, orientation].", flat.size()));
+			}
+			const int64_t *ptr = flat.ptr();
+			const int count = flat.size() / 5;
+			for (int i = 0; i < count; i++) {
+				const int base = i * 5;
+				const int orientation = (int)ptr[base + 4];
+				if (orientation < 0 || orientation >= 24) {
+					return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells_flat[%d]", base + 4), "Cell 'orientation' must be an orthogonal index in 0..23.");
+				}
+				gm->set_cell_item(Vector3i((int)ptr[base + 0], (int)ptr[base + 1], (int)ptr[base + 2]), (int)ptr[base + 3], orientation);
+				set_count++;
+			}
+		} else {
+			Array flat = flat_v;
+			if ((flat.size() % 5) != 0) {
+				return AuthoringOpResult::failure("INVALID_ARGS", "cells_flat", vformat("'cells_flat' length (%d) must be a multiple of 5 [x, y, z, item, orientation].", flat.size()));
+			}
+			const int count = flat.size() / 5;
+			for (int i = 0; i < count; i++) {
+				const int base = i * 5;
+				int x = 0, y = 0, z = 0, item = GridMap::INVALID_CELL_ITEM, orientation = 0;
+				if (!read_flat_int_arg(flat[base + 0], x) ||
+						!read_flat_int_arg(flat[base + 1], y) ||
+						!read_flat_int_arg(flat[base + 2], z) ||
+						!read_flat_int_arg(flat[base + 3], item) ||
+						!read_flat_int_arg(flat[base + 4], orientation)) {
+					return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells_flat[%d]", base), "All elements of 'cells_flat' must be integers.");
+				}
+				if (orientation < 0 || orientation >= 24) {
+					return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells_flat[%d]", base + 4), "Cell 'orientation' must be an orthogonal index in 0..23.");
+				}
+				gm->set_cell_item(Vector3i(x, y, z), item, orientation);
+				set_count++;
+			}
 		}
-		Dictionary cd = cells[i];
-		Vector3i pos;
-		if (!parse_vec3i(cd.get("pos", Variant()), pos)) {
-			return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d].pos", i), "Cell 'pos' must be [x, y, z].");
+	}
+
+	if (has_cells) {
+		Array cells = p_args["cells"];
+		for (int i = 0; i < cells.size(); i++) {
+			if (cells[i].get_type() != Variant::DICTIONARY) {
+				return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d]", i), "Each cell entry must be an object {pos:[x,y,z], item|item_name, orientation?}.");
+			}
+			Dictionary cd = cells[i];
+			Vector3i pos;
+			if (!parse_vec3i(cd.get("pos", Variant()), pos)) {
+				return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d].pos", i), "Cell 'pos' must be [x, y, z].");
+			}
+			int item = GridMap::INVALID_CELL_ITEM;
+			if (!resolve_item_id(gm, cd, vformat("cells[%d]", i), item, err_res)) {
+				return err_res;
+			}
+			int orientation = (int)cd.get("orientation", 0);
+			if (orientation < 0 || orientation >= 24) {
+				return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d].orientation", i), "Cell 'orientation' must be an orthogonal index in 0..23.");
+			}
+			gm->set_cell_item(pos, item, orientation);
+			set_count++;
 		}
-		int item = GridMap::INVALID_CELL_ITEM;
-		if (!resolve_item_id(gm, cd, vformat("cells[%d]", i), item, err_res)) {
-			return err_res;
-		}
-		int orientation = (int)cd.get("orientation", 0);
-		if (orientation < 0 || orientation >= 24) {
-			return AuthoringOpResult::failure("INVALID_ARGS", vformat("cells[%d].orientation", i), "Cell 'orientation' must be an orthogonal index in 0..23.");
-		}
-		gm->set_cell_item(pos, item, orientation);
-		set_count++;
 	}
 
 	Error err = save_scene_handle(p_ctx, handle);
@@ -571,9 +660,10 @@ Vector<AuthoringCommandSpec> GridMapService::get_command_specs() const {
 		Dictionary props;
 		props["scene_path"] = string_prop("res:// path to the .tscn scene.");
 		props["node_path"] = string_prop("Node path to the GridMap inside the scene (default '.').");
-		props["cells"] = array_prop(object(cell_props, req("pos")), "List of 3D cells to place or clear.");
+		props["cells"] = array_prop(object(cell_props, req("pos")), "List of 3D cells to place or clear (optional if 'cells_flat' is provided).");
+		props["cells_flat"] = array_prop(integer_prop(), "Optional flat packed integer array of 3D cells [x, y, z, item, orientation, ...] (stride 5).");
 		props["mesh_library_path"] = string_prop("Optional MeshLibrary .tres path to assign to the GridMap.");
-		s.args_schema = object(props, req("scene_path", "cells"));
+		s.args_schema = object(props, req("scene_path"));
 		s.result_schema = object();
 		specs.push_back(s);
 	}

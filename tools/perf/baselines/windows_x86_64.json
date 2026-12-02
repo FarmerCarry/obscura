@@ -1,0 +1,176 @@
+{
+  "schema_version": "1.0",
+  "platform": "windows_x86_64",
+  "description": "Obscura Windows x86_64 performance baselines and deploy SLO budgets",
+  "updated_utc": "2026-12-02T12:07:00Z",
+  "metrics": {
+    "binary_size_mb": {
+      "unit": "MB",
+      "slo_max": 250.0,
+      "baseline": 100.5,
+      "warn_pct": 5.0,
+      "fail_pct": 10.0,
+      "noise_floor": 2.0
+    },
+    "boot_dummy_ms": {
+      "unit": "ms",
+      "slo_max": 250.0,
+      "baseline": 95.0,
+      "warn_pct": 20.0,
+      "fail_pct": 40.0,
+      "noise_floor": 15.0
+    },
+    "boot_vulkan_ms": {
+      "unit": "ms",
+      "slo_max": 1000.0,
+      "baseline": 400.0,
+      "warn_pct": 20.0,
+      "fail_pct": 40.0,
+      "noise_floor": 40.0
+    },
+    "ping_stdio_ndjson_p50_ms": {
+      "unit": "ms",
+      "slo_max": 5.0,
+      "baseline": 0.9,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 0.5
+    },
+    "ping_stdio_content_length_p50_ms": {
+      "unit": "ms",
+      "slo_max": 5.0,
+      "baseline": 0.9,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 0.5
+    },
+    "ping_tcp_socket_p50_ms": {
+      "unit": "ms",
+      "slo_max": 5.0,
+      "baseline": 0.9,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 0.5
+    },
+    "ping_tcp_socket_p95_ms": {
+      "unit": "ms",
+      "slo_max": 15.0,
+      "baseline": 1.2,
+      "warn_pct": 30.0,
+      "fail_pct": 60.0,
+      "noise_floor": 1.0
+    },
+    "batch_scene_patch_50ops_ms": {
+      "unit": "ms",
+      "slo_max": 500.0,
+      "baseline": 250.0,
+      "warn_pct": 20.0,
+      "fail_pct": 40.0,
+      "noise_floor": 15.0
+    },
+    "large_payload_tilemap_2000cells_ms": {
+      "unit": "ms",
+      "slo_max": 250.0,
+      "baseline": 12.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 3.0
+    },
+    "atomic_rollback_ms": {
+      "unit": "ms",
+      "slo_max": 100.0,
+      "baseline": 10.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 3.0
+    },
+    "authoring_pipeline_ms": {
+      "unit": "ms",
+      "slo_max": 10000.0,
+      "baseline": 350.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 40.0
+    },
+    "sim_step_240ticks_ms": {
+      "unit": "ms",
+      "slo_max": 250.0,
+      "baseline": 22.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 5.0
+    },
+    "sim_capture_640x480_4buf_ms": {
+      "unit": "ms",
+      "slo_max": 1000.0,
+      "baseline": 100.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 15.0
+    },
+    "sim_capture_1280x720_4buf_ms": {
+      "unit": "ms",
+      "slo_max": 2000.0,
+      "baseline": 140.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 20.0
+    },
+    "export_pack_ms": {
+      "unit": "ms",
+      "slo_max": 1500.0,
+      "baseline": 90.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 15.0
+    },
+    "peak_rss_mb": {
+      "unit": "MB",
+      "slo_max": 2048.0,
+      "baseline": 450.0,
+      "warn_pct": 15.0,
+      "fail_pct": 30.0,
+      "noise_floor": 32.0
+    },
+    "objectdb_orphan_nodes": {
+      "unit": "count",
+      "slo_max": 0.0,
+      "baseline": 0.0,
+      "warn_pct": 0.0,
+      "fail_pct": 0.0,
+      "noise_floor": 0.0
+    },
+    "first_capture_cold_ms": {
+      "unit": "ms",
+      "slo_max": 2000.0,
+      "baseline": 140.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 25.0
+    },
+    "fs_owners_120files_ms": {
+      "unit": "ms",
+      "slo_max": 100.0,
+      "baseline": 10.0,
+      "warn_pct": 30.0,
+      "fail_pct": 60.0,
+      "noise_floor": 3.0
+    },
+    "tileset_autoslice_merge_ms": {
+      "unit": "ms",
+      "slo_max": 1000.0,
+      "baseline": 45.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 10.0
+    },
+    "bulk_tilemap_flat_2000cells_ms": {
+      "unit": "ms",
+      "slo_max": 150.0,
+      "baseline": 8.0,
+      "warn_pct": 25.0,
+      "fail_pct": 50.0,
+      "noise_floor": 2.0
+    }
+  }
+}

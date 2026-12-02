@@ -1,0 +1,199 @@
+name: Obscura Performance & Deploy Gate
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_gpu_job:
+        description: "Run optional self-hosted Vulkan GPU benchmark job"
+        type: boolean
+        required: false
+        default: false
+      label_suffix:
+        description: "Optional run label suffix"
+        type: string
+        required: false
+        default: ""
+
+env:
+  PYTHONIOENCODING: utf8
+  SCONS_CACHE_MSVC_CONFIG: "true"
+
+permissions:
+  contents: read
+
+jobs:
+  perf-deploy-gate-cpu:
+    name: Build Authoring + ClassDB Parity + Dummy Perf Gate (Windows x86_64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install SCons
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install scons
+
+      - name: Restore SCons object cache
+        uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: obscura-authoring-win64-${{ hashFiles('SConstruct', 'authoring/**/*.cpp', 'authoring/**/*.h') }}
+          restore-keys: |
+            obscura-authoring-win64-
+
+      - name: Build Obscura (target=authoring, windows_subsystem=console)
+        shell: pwsh
+        run: |
+          scons platform=windows target=authoring arch=x86_64 `
+            windows_subsystem=console `
+            vulkan=yes d3d12=no opengl3=yes `
+            accesskit=no angle=no scu_build=yes `
+            debug_symbols=no `
+            cache_path=.scons_cache `
+            -j $env:NUMBER_OF_PROCESSORS
+
+      - name: Stage bin/obscura.exe and bin/godot-agent.exe
+        shell: pwsh
+        run: |
+          $built = Get-ChildItem -Path bin -Filter "godot.windows.authoring.x86_64*.exe" | Select-Object -First 1
+          if (-not $built) {
+            throw "Expected built authoring binary in bin/godot.windows.authoring.x86_64*.exe"
+          }
+          Copy-Item -Force $built.FullName bin/obscura.exe
+          Copy-Item -Force $built.FullName bin/godot-agent.exe
+          Get-Item bin/obscura.exe | Format-List Name, Length, LastWriteTime
+
+      - name: Verify Runtime ClassDB Parity
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path qa/perf | Out-Null
+          ./bin/obscura.exe --headless --rendering-driver dummy `
+            --script tools/dump_runtime_classdb.gd -- `
+            --out qa/perf/authoring_runtime_classdb.json
+          if (Test-Path .agents/upstream_runtime_classdb.json) {
+            python tests/gates/verify_classdb_parity.py `
+              --baseline .agents/upstream_runtime_classdb.json `
+              --candidate qa/perf/authoring_runtime_classdb.json
+          } else {
+            Write-Host "::warning::.agents/upstream_runtime_classdb.json not present in checkout; skipping diff against upstream snapshot."
+          }
+
+      - name: Run Obscura Performance Monitor (dummy-only deploy gate)
+        shell: pwsh
+        run: |
+          $shortSha = "${{ github.sha }}".Substring(0, [Math]::Min(12, "${{ github.sha }}".Length))
+          $suffix = "${{ inputs.label_suffix }}"
+          $runLabel = if ($suffix) { "ci-cpu-$shortSha-$suffix" } else { "ci-cpu-$shortSha" }
+          python tools/perf/obscura_perf_monitor.py `
+            --bin bin/obscura.exe `
+            --mode dummy-only `
+            --baseline tools/perf/baselines/windows_x86_64.json `
+            --out-dir qa/perf `
+            --label $runLabel `
+            --fail-on-regression
+
+      - name: Generate Offline Performance Dashboard
+        if: always()
+        shell: pwsh
+        run: |
+          if ((Test-Path qa/perf/latest_report.json) -and (Test-Path tools/perf/generate_dashboard.py)) {
+            python tools/perf/generate_dashboard.py `
+              --report qa/perf/latest_report.json `
+              --history qa/perf/history.jsonl `
+              --out qa/perf/dashboard.html
+          }
+
+      - name: Publish Deploy Regression Summary
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path qa/perf/deploy_regression_summary.md) {
+            Get-Content qa/perf/deploy_regression_summary.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      - name: Upload Obscura Binary (for optional GPU job)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obscura-authoring-win64-bin
+          path: bin/obscura.exe
+          retention-days: 3
+
+      - name: Upload Perf Gate Artifacts (qa/perf/)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obscura-perf-cpu-${{ github.run_id }}
+          path: qa/perf/
+          retention-days: 30
+
+  perf-deploy-gate-gpu:
+    name: Full Vulkan GPU Capture & Telemetry Gate (Self-Hosted GPU)
+    needs: perf-deploy-gate-cpu
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_gpu_job) || vars.OBSCURA_ENABLE_GPU_GATE == 'true' }}
+    runs-on: [self-hosted, windows, gpu]
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built Obscura binary
+        uses: actions/download-artifact@v4
+        with:
+          name: obscura-authoring-win64-bin
+          path: bin
+
+      - name: Run Full Vulkan GPU Performance Gate
+        shell: pwsh
+        run: |
+          $shortSha = "${{ github.sha }}".Substring(0, [Math]::Min(12, "${{ github.sha }}".Length))
+          $suffix = "${{ inputs.label_suffix }}"
+          $runLabel = if ($suffix) { "ci-gpu-$shortSha-$suffix" } else { "ci-gpu-$shortSha" }
+          python tools/perf/obscura_perf_monitor.py `
+            --bin bin/obscura.exe `
+            --mode full `
+            --baseline tools/perf/baselines/windows_x86_64.json `
+            --out-dir qa/perf `
+            --label $runLabel `
+            --fail-on-regression
+
+      - name: Generate Offline GPU Performance Dashboard
+        if: always()
+        shell: pwsh
+        run: |
+          if ((Test-Path qa/perf/latest_report.json) -and (Test-Path tools/perf/generate_dashboard.py)) {
+            python tools/perf/generate_dashboard.py `
+              --report qa/perf/latest_report.json `
+              --history qa/perf/history.jsonl `
+              --out qa/perf/dashboard.html
+          }
+
+      - name: Publish GPU Deploy Regression Summary
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path qa/perf/deploy_regression_summary.md) {
+            Get-Content qa/perf/deploy_regression_summary.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      - name: Upload GPU Perf Gate Artifacts (qa/perf/)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obscura-perf-gpu-${{ github.run_id }}
+          path: qa/perf/
+          retention-days: 30

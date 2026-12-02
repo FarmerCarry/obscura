@@ -44,7 +44,7 @@ class AssetService : public AuthoringService {
 	AuthoringOpResult _cmd_deps(const Dictionary &p_args, AuthoringContext &p_ctx);
 	AuthoringOpResult _cmd_slice_sprite_sheet(const Dictionary &p_args, AuthoringContext &p_ctx);
 
-	Error _import_single_file(const String &p_res_path, const String &p_custom_importer, const Dictionary &p_options, bool p_deterministic_uid, bool p_regenerate_uid, AuthoringContext &p_ctx, Dictionary &r_info, String &r_error_msg);
+	Error _import_single_file(const String &p_res_path, const String &p_custom_importer, const Dictionary &p_options, bool p_deterministic_uid, bool p_regenerate_uid, AuthoringContext &p_ctx, Dictionary &r_info, String &r_error_msg, bool p_save_uid_cache = true, bool p_ensure_ready = true, uint64_t *r_uid_save_usec = nullptr);
 
 public:
 	AssetService();

@@ -13,6 +13,8 @@
 #include "core/object/object.h"
 #include "core/string/string_name.h"
 
+#include <string>
+
 struct DaemonOp {
 	String cmd;
 	Dictionary args;
@@ -36,9 +38,11 @@ struct DaemonResponse {
 
 	Dictionary to_dict() const;
 	String to_json() const;
+	std::string to_utf8_json() const;
 
 	Dictionary to_jsonrpc_dict(const Variant &p_raw_id = Variant()) const;
 	String to_jsonrpc_json(const Variant &p_raw_id = Variant()) const;
+	std::string to_jsonrpc_utf8_json(const Variant &p_raw_id = Variant()) const;
 };
 
 class ProtocolSchema {
@@ -47,8 +51,14 @@ public:
 	// and JSON-RPC 2.0 {jsonrpc:"2.0", id, method:"daemon.execute"|"<cmd>", params}.
 	static Error parse_request(const String &p_json_line, DaemonRequest &r_req, AuthoringDiagnostic &r_err);
 
-	// Validates command arguments against AuthoringCommandSpec::args_schema.
-	static bool validate_args(const AuthoringCommandSpec &p_spec, const Dictionary &p_args, AuthoringDiagnostic &r_err);
+	// Pre-compiles AuthoringCommandSpec::args_schema into a flat zero-allocation validator.
+	static void compile_command_schema(const Dictionary &p_args_schema, CompiledCommandSchema &r_out);
+
+	// Validates command arguments against AuthoringCommandSpec::args_schema (uses pre-compiled schema when available).
+	static bool validate_args(const AuthoringCommandSpec &p_spec, const Dictionary &p_args, AuthoringDiagnostic &r_err, const CompiledCommandSchema *p_compiled = nullptr);
+
+	// Clears internal static caches (called from AuthoringServiceRegistry::clear() before exit).
+	static void clear_caches();
 
 	// Exports complete single-source JSON Schema describing envelopes, commands, args/result schemas, and diagnostic codes.
 	static Dictionary export_full_schema(const Vector<AuthoringCommandSpec> &p_specs);

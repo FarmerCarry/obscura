@@ -11,8 +11,10 @@
 #include "authoring/core/authoring_service.h"
 #include "authoring/core/authoring_session.h"
 #include "authoring/protocol/protocol_schema.h"
+#include "core/templates/hash_map.h"
 
 #include <atomic>
+#include <climits>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -69,6 +71,100 @@ private:
 	int bound_port = 0;
 	String discovery_file_path;
 
+	// Low-overhead request/command telemetry state (main thread).
+	struct CmdPerfStats {
+		static constexpr int SAMPLE_CAP = 64;
+		uint64_t count = 0;
+		uint64_t errors = 0;
+		uint64_t total_usec = 0;
+		uint64_t min_usec = UINT64_MAX;
+		uint64_t max_usec = 0;
+		uint64_t last_usec = 0;
+		uint64_t samples[SAMPLE_CAP] = {};
+		int sample_head = 0;
+		int sample_count = 0;
+
+		void record(uint64_t p_usec, bool p_ok) {
+			count++;
+			if (!p_ok) {
+				errors++;
+			}
+			total_usec += p_usec;
+			if (p_usec < min_usec) {
+				min_usec = p_usec;
+			}
+			if (p_usec > max_usec) {
+				max_usec = p_usec;
+			}
+			last_usec = p_usec;
+			samples[sample_head] = p_usec;
+			sample_head = (sample_head + 1) % SAMPLE_CAP;
+			if (sample_count < SAMPLE_CAP) {
+				sample_count++;
+			}
+		}
+	};
+
+	struct TelemetryState {
+		uint64_t requests_total = 0;
+		uint64_t ops_total = 0;
+		uint64_t errors_total = 0;
+		uint64_t rollbacks_total = 0;
+		uint64_t parse_usec_total = 0;
+		uint64_t exec_usec_total = 0;
+		uint64_t serialize_usec_total = 0;
+		uint64_t rollback_usec_total = 0;
+		HashMap<String, CmdPerfStats> per_command;
+	};
+	TelemetryState telemetry;
+
+	struct TraceEvent {
+		String name;
+		String cat;
+		uint64_t ts = 0;
+		uint64_t dur = 0;
+		int64_t pid = 0;
+		int64_t tid = 0;
+		String req_id;
+		int op_index = -1;
+		bool ok = true;
+	};
+
+	struct TraceRing {
+		static constexpr int CAPACITY = 2048;
+		TraceEvent events[CAPACITY];
+		int head = 0;
+		int count = 0;
+
+		void push(const String &p_name, const String &p_cat, uint64_t p_ts, uint64_t p_dur, int64_t p_pid, int64_t p_tid, const String &p_req_id, int p_op_index, bool p_ok) {
+			TraceEvent &e = events[head];
+			e.name = p_name;
+			e.cat = p_cat;
+			e.ts = p_ts;
+			e.dur = p_dur;
+			e.pid = p_pid;
+			e.tid = p_tid;
+			e.req_id = p_req_id;
+			e.op_index = p_op_index;
+			e.ok = p_ok;
+			head = (head + 1) % CAPACITY;
+			if (count < CAPACITY) {
+				count++;
+			}
+		}
+
+		void clear() {
+			for (int i = 0; i < CAPACITY; i++) {
+				events[i] = TraceEvent();
+			}
+			head = 0;
+			count = 0;
+		}
+	};
+	TraceRing trace_ring;
+
+	void record_trace_event(const String &p_name, const String &p_cat, uint64_t p_ts, uint64_t p_dur, const String &p_req_id, int p_op_index, bool p_ok);
+
 	bool start_stdio_reader();
 	bool start_socket_server();
 	void stdio_reader_loop();
@@ -101,6 +197,12 @@ public:
 
 	// Executes a single parsed DaemonRequest through the transactional service pipeline.
 	DaemonResponse execute_request(const DaemonRequest &p_req);
+
+	// Returns low-overhead daemon request/op/per-command latency telemetry.
+	Dictionary get_telemetry_dict(bool p_reset = false);
+
+	// Returns bounded Chrome Trace / Perfetto span events recorded by the daemon.
+	Array get_trace_events(bool p_clear = false);
 
 	// Lifecycle hooks called from Main::start() / Main::iteration() / Main::cleanup().
 	bool start();

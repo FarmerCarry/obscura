@@ -330,7 +330,25 @@ RendererCompositorRD::RendererCompositorRD() {
 		// Attempt to create a folder for the shader cache that the user can write to. Shaders will only be attempted to be saved if this path exists.
 		String shader_cache_user_dir = Engine::get_singleton()->get_shader_cache_path();
 		if (shader_cache_user_dir.is_empty()) {
-			shader_cache_user_dir = "user://";
+#ifdef AUTHORING_ENABLED
+			if (OS::get_singleton()) {
+				String env_dir = OS::get_singleton()->get_environment("OBSCURA_SHADER_CACHE_DIR").strip_edges();
+				if (!env_dir.is_empty()) {
+					shader_cache_user_dir = env_dir;
+				} else {
+					String cache_base = OS::get_singleton()->get_cache_path();
+					if (!cache_base.is_empty()) {
+						shader_cache_user_dir = cache_base.path_join("Obscura");
+					}
+				}
+				if (!shader_cache_user_dir.is_empty()) {
+					DirAccess::make_dir_recursive_absolute(shader_cache_user_dir);
+				}
+			}
+#endif
+			if (shader_cache_user_dir.is_empty()) {
+				shader_cache_user_dir = "user://";
+			}
 		}
 
 		Ref<DirAccess> user_da = DirAccess::open(shader_cache_user_dir);

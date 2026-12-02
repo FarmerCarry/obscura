@@ -16,12 +16,14 @@
 #include "core/input/input_event.h"
 #include "core/input/input_map.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/math/expression.h"
 #include "core/math/math_funcs.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/keyboard.h"
 #include "core/os/os.h"
 #include "scene/2d/node_2d.h"
@@ -40,6 +42,7 @@
 #include "scene/resources/compositor.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/world_2d.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 #ifndef PHYSICS_2D_DISABLED
@@ -224,7 +227,7 @@ struct AuxiliaryPassGuard {
 		}
 	}
 
-	void apply_clean_environment(const Color &p_bg_color, bool p_hide_2d_canvas) {
+	void apply_clean_environment(const Color &p_bg_color, bool p_hide_2d_canvas, const Ref<Environment> &p_reusable_env = Ref<Environment>()) {
 		if (!vp) {
 			return;
 		}
@@ -244,24 +247,26 @@ struct AuxiliaryPassGuard {
 			RenderingServer::get_singleton()->set_default_clear_color(p_bg_color);
 		}
 
-		Ref<Environment> flat_env;
-		flat_env.instantiate();
-		flat_env->set_background(Environment::BG_COLOR);
+		Ref<Environment> flat_env = p_reusable_env;
+		if (flat_env.is_null()) {
+			flat_env.instantiate();
+			flat_env->set_background(Environment::BG_COLOR);
+			flat_env->set_bg_energy_multiplier(1.0f);
+			flat_env->set_ambient_source(Environment::AMBIENT_SOURCE_DISABLED);
+			flat_env->set_reflection_source(Environment::REFLECTION_SOURCE_DISABLED);
+			flat_env->set_tonemapper(Environment::TONE_MAPPER_LINEAR);
+			flat_env->set_tonemap_exposure(1.0f);
+			flat_env->set_tonemap_white(1.0f);
+			flat_env->set_glow_enabled(false);
+			flat_env->set_fog_enabled(false);
+			flat_env->set_volumetric_fog_enabled(false);
+			flat_env->set_ssao_enabled(false);
+			flat_env->set_ssil_enabled(false);
+			flat_env->set_sdfgi_enabled(false);
+			flat_env->set_ssr_enabled(false);
+			flat_env->set_adjustment_enabled(false);
+		}
 		flat_env->set_bg_color(p_bg_color);
-		flat_env->set_bg_energy_multiplier(1.0f);
-		flat_env->set_ambient_source(Environment::AMBIENT_SOURCE_DISABLED);
-		flat_env->set_reflection_source(Environment::REFLECTION_SOURCE_DISABLED);
-		flat_env->set_tonemapper(Environment::TONE_MAPPER_LINEAR);
-		flat_env->set_tonemap_exposure(1.0f);
-		flat_env->set_tonemap_white(1.0f);
-		flat_env->set_glow_enabled(false);
-		flat_env->set_fog_enabled(false);
-		flat_env->set_volumetric_fog_enabled(false);
-		flat_env->set_ssao_enabled(false);
-		flat_env->set_ssil_enabled(false);
-		flat_env->set_sdfgi_enabled(false);
-		flat_env->set_ssr_enabled(false);
-		flat_env->set_adjustment_enabled(false);
 
 		if (world3d.is_valid()) {
 			world3d->set_environment(flat_env);
@@ -273,6 +278,19 @@ struct AuxiliaryPassGuard {
 			cam3d->set_environment(Ref<Environment>());
 			cam3d->set_attributes(Ref<CameraAttributes>());
 			cam3d->set_compositor(Ref<Compositor>());
+		}
+	}
+
+	void switch_environment_bg(const Color &p_bg_color, bool p_hide_2d_canvas, const Ref<Environment> &p_env) {
+		if (!vp) {
+			return;
+		}
+		vp->set_canvas_cull_mask(p_hide_2d_canvas ? 0 : saved_canvas_cull_mask);
+		if (RenderingServer::get_singleton()) {
+			RenderingServer::get_singleton()->set_default_clear_color(p_bg_color);
+		}
+		if (p_env.is_valid()) {
+			p_env->set_bg_color(p_bg_color);
 		}
 	}
 
@@ -333,20 +351,6 @@ struct AuxiliaryPassGuard {
 	}
 };
 
-void _collect_geoms_recursive(Node *p_node, Vector<GeometryInstance3D *> &r_geoms) {
-	if (!p_node) {
-		return;
-	}
-	if (GeometryInstance3D *g = Object::cast_to<GeometryInstance3D>(p_node)) {
-		if (g->is_visible_in_tree()) {
-			r_geoms.push_back(g);
-		}
-	}
-	for (int i = 0; i < p_node->get_child_count(); i++) {
-		_collect_geoms_recursive(p_node->get_child(i), r_geoms);
-	}
-}
-
 void _collect_visible_renderables_recursive(Node *p_node, Vector<GeometryInstance3D *> &r_geoms, Vector<CanvasItem *> &r_canvas) {
 	if (!p_node) {
 		return;
@@ -363,6 +367,253 @@ void _collect_visible_renderables_recursive(Node *p_node, Vector<GeometryInstanc
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		_collect_visible_renderables_recursive(p_node->get_child(i), r_geoms, r_canvas);
+	}
+}
+
+struct MaskEntry {
+	uint32_t id = 0;
+	uint8_t r = 0;
+	uint8_t g = 0;
+	uint8_t b = 0;
+	String path;
+	String class_name;
+	String domain; // "3d" | "2d"
+	int64_t pixel_count = 0;
+	int min_x = INT32_MAX;
+	int min_y = INT32_MAX;
+	int max_x = -1;
+	int max_y = -1;
+};
+
+struct CaptureJob {
+	String kind; // "rgb" | "depth" | "normal" | "node_id_mask"
+	String out_path;
+	Ref<Image> image;
+
+	// Pass-specific metadata populated on main thread before worker phase.
+	float depth_near = 0.05f;
+	float depth_far = 100.0f;
+	bool has_3d_camera = false;
+	Vector<MaskEntry> mask_entries;
+
+	// Sub-stage timings (usec).
+	uint64_t gpu_t0_usec = 0;
+	uint64_t gpu_readback_usec = 0;
+	uint64_t encode_t0_usec = 0;
+	uint64_t encode_usec = 0;
+	uint64_t stats_t0_usec = 0;
+	uint64_t stats_usec = 0;
+
+	// Worker outputs (plain POD + String error, zero shared Dictionary mutation).
+	bool ok = false;
+	String error_msg;
+	int width = 0;
+	int height = 0;
+	int64_t non_black_pixels = 0;
+	double mean_luma = 0.0;
+	float min_depth = 1.0f;
+	float max_depth = 1.0f;
+	int64_t geometry_pixels = 0;
+	int64_t background_pixels = 0;
+	int64_t unmatched_pixels = 0;
+};
+
+void _process_capture_job_worker(void *p_userdata, uint32_t p_index) {
+	CaptureJob *jobs = static_cast<CaptureJob *>(p_userdata);
+	CaptureJob &job = jobs[p_index];
+
+	if (job.image.is_null() || job.image->is_empty()) {
+		job.ok = false;
+		job.error_msg = job.kind + " pass readback returned empty image.";
+		return;
+	}
+
+	if (job.kind == "node_id_mask") {
+		if (job.image->get_format() != Image::FORMAT_RGBA8) {
+			job.image->convert(Image::FORMAT_RGBA8);
+		}
+	} else {
+		if (job.image->get_format() != Image::FORMAT_RGBA8 && job.image->get_format() != Image::FORMAT_RGB8) {
+			job.image->convert(Image::FORMAT_RGBA8);
+		}
+	}
+
+	OS *os = OS::get_singleton();
+
+	// 1. Fast lossless PNG encode (PNG_IMAGE_FLAG_FAST) + write to disk.
+	job.encode_t0_usec = os ? os->get_ticks_usec() : 0;
+	Vector<uint8_t> png_buf = job.image->_save_png_to_buffer(true);
+	if (!png_buf.is_empty()) {
+		Error ferr = OK;
+		Ref<FileAccess> f = FileAccess::open(job.out_path, FileAccess::WRITE, &ferr);
+		if (ferr != OK || f.is_null()) {
+			job.ok = false;
+			job.error_msg = vformat("Failed to open '%s' for PNG write (err=%d).", job.out_path, (int)ferr);
+			job.encode_usec = os ? (os->get_ticks_usec() - job.encode_t0_usec) : 0;
+			return;
+		}
+		f->store_buffer(png_buf.ptr(), png_buf.size());
+		f->close();
+	} else {
+		Error err = job.image->save_png(job.out_path);
+		if (err != OK) {
+			job.ok = false;
+			job.error_msg = vformat("Failed to save %s PNG to '%s' (err=%d).", job.kind, job.out_path, (int)err);
+			job.encode_usec = os ? (os->get_ticks_usec() - job.encode_t0_usec) : 0;
+			return;
+		}
+	}
+	job.encode_usec = os ? (os->get_ticks_usec() - job.encode_t0_usec) : 0;
+
+	// 2. Direct scanline pointer stats (zero get_pixel() calls, zero buffer copies).
+	job.stats_t0_usec = os ? os->get_ticks_usec() : 0;
+	job.width = job.image->get_width();
+	job.height = job.image->get_height();
+	const int64_t pixel_count = int64_t(job.width) * int64_t(job.height);
+	const uint8_t *ptr = job.image->ptr();
+
+	if (job.kind == "rgb") {
+		const int stride = (job.image->get_format() == Image::FORMAT_RGBA8) ? 4 : 3;
+		int64_t non_black = 0;
+		double luma_raw_sum = 0.0;
+		if (ptr && job.image->get_data_size() >= pixel_count * stride) {
+			for (int64_t i = 0; i < pixel_count; i++) {
+				const uint8_t *px = ptr + i * stride;
+				const uint8_t r = px[0];
+				const uint8_t g = px[1];
+				const uint8_t b = px[2];
+				luma_raw_sum += 0.2126 * double(r) + 0.7152 * double(g) + 0.0722 * double(b);
+				if (r > 1 || g > 1 || b > 1) {
+					non_black++;
+				}
+			}
+		}
+		job.non_black_pixels = non_black;
+		job.mean_luma = (pixel_count > 0) ? (luma_raw_sum / (255.0 * double(pixel_count))) : 0.0;
+	} else if (job.kind == "depth") {
+		const int stride = (job.image->get_format() == Image::FORMAT_RGBA8) ? 4 : 3;
+		int64_t geometry_pixels = 0;
+		float min_d = 1.0f;
+		float max_d = 1.0f;
+		if (ptr && job.image->get_data_size() >= pixel_count * stride) {
+			uint8_t min_byte = 255;
+			uint8_t max_byte = 0;
+			for (int64_t i = 0; i < pixel_count; i++) {
+				const uint8_t r = ptr[i * stride];
+				if (r <= 253) {
+					geometry_pixels++;
+					if (r < min_byte) {
+						min_byte = r;
+					}
+					if (r > max_byte) {
+						max_byte = r;
+					}
+				}
+			}
+			if (geometry_pixels > 0) {
+				min_d = float(min_byte) / 255.0f;
+				max_d = float(max_byte) / 255.0f;
+			}
+		}
+		job.geometry_pixels = geometry_pixels;
+		job.min_depth = min_d;
+		job.max_depth = max_d;
+	} else if (job.kind == "node_id_mask") {
+		int64_t background_pixels = 0;
+		int64_t unmatched_pixels = 0;
+		const uint32_t entry_count = (uint32_t)job.mask_entries.size();
+		MaskEntry *entries_ptr = job.mask_entries.ptrw();
+		if (ptr && job.image->get_data_size() >= pixel_count * 4) {
+			for (int y = 0; y < job.height; y++) {
+				const uint8_t *row = ptr + (size_t(y) * size_t(job.width) * 4);
+				for (int x = 0; x < job.width; x++) {
+					const uint8_t r = row[x * 4 + 0];
+					const uint8_t g = row[x * 4 + 1];
+					const uint8_t b = row[x * 4 + 2];
+					const uint32_t id = (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
+					if (id == 0) {
+						background_pixels++;
+					} else if (id <= entry_count) {
+						MaskEntry &e = entries_ptr[id - 1];
+						e.pixel_count++;
+						if (x < e.min_x) {
+							e.min_x = x;
+						}
+						if (y < e.min_y) {
+							e.min_y = y;
+						}
+						if (x > e.max_x) {
+							e.max_x = x;
+						}
+						if (y > e.max_y) {
+							e.max_y = y;
+						}
+					} else {
+						unmatched_pixels++;
+					}
+				}
+			}
+		}
+		job.background_pixels = background_pixels;
+		job.unmatched_pixels = unmatched_pixels;
+	}
+
+	job.stats_usec = os ? (os->get_ticks_usec() - job.stats_t0_usec) : 0;
+	job.ok = true;
+}
+
+bool _rd_can_capture_timestamps(int &r_budget) {
+	r_budget = 0;
+	if (!RD::get_singleton() || !RenderingServer::get_singleton()) {
+		return false;
+	}
+	if (!RenderingServer::get_singleton()->is_on_render_thread()) {
+		return false;
+	}
+	int max_q = 0;
+	if (ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("debug/settings/profiler/max_timestamp_query_elements")) {
+		max_q = (int)ProjectSettings::get_singleton()->get_setting("debug/settings/profiler/max_timestamp_query_elements");
+	}
+	if (max_q < 16) {
+		return false;
+	}
+	r_budget = max_q - 8;
+	return true;
+}
+
+void _rd_emit_timestamp(const String &p_name, int &r_emitted, int p_budget) {
+	if (p_budget <= 0 || r_emitted >= p_budget) {
+		return;
+	}
+	if (RD::get_singleton() && RenderingServer::get_singleton() && RenderingServer::get_singleton()->is_on_render_thread()) {
+		RD::get_singleton()->capture_timestamp(p_name);
+		r_emitted++;
+	}
+}
+
+void _harvest_rd_timestamps(Dictionary &r_gpu_timestamps) {
+	RD *rd = RD::get_singleton();
+	if (!rd || !RenderingServer::get_singleton() || !RenderingServer::get_singleton()->is_on_render_thread()) {
+		return;
+	}
+	uint32_t count = rd->get_captured_timestamps_count();
+	if (count == 0) {
+		return;
+	}
+	uint64_t base_gpu_ns = rd->get_captured_timestamp_gpu_time(0);
+	uint64_t frame_idx = rd->get_captured_timestamps_frame();
+	for (uint32_t i = 0; i < count; i++) {
+		String name = rd->get_captured_timestamp_name(i);
+		if (name.begins_with("sim_capture_") || name == "Viewport" || name == "End") {
+			uint64_t gpu_ns = rd->get_captured_timestamp_gpu_time(i);
+			uint64_t cpu_us = rd->get_captured_timestamp_cpu_time(i);
+			Dictionary td;
+			td["frame"] = (int64_t)frame_idx;
+			td["gpu_time_ns"] = (int64_t)gpu_ns;
+			td["gpu_rel_usec"] = (gpu_ns >= base_gpu_ns) ? double(gpu_ns - base_gpu_ns) / 1000.0 : 0.0;
+			td["cpu_time_usec"] = (int64_t)cpu_us;
+			r_gpu_timestamps[name] = td;
+		}
 	}
 }
 
@@ -472,16 +723,126 @@ String _relative_sim_path(Node *p_node, Node *p_root) {
 // Lifecycle
 // ---------------------------------------------------------------------------
 
+SimCaptureService *SimCaptureService::singleton = nullptr;
+
+SimCaptureService::SimCaptureService() {
+	singleton = this;
+}
+
 SimCaptureService::~SimCaptureService() {
 	shutdown();
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}
+
+Dictionary SimCaptureService::get_telemetry_snapshot() {
+	Dictionary d;
+	if (!singleton) {
+		d["active"] = false;
+		d["scene_path"] = String();
+		d["total_ticks"] = (int64_t)0;
+		d["sim_time"] = 0.0;
+		d["last_step_ticks"] = (int64_t)0;
+		d["last_step_physics_usec"] = (int64_t)0;
+		d["last_usec_per_tick"] = 0.0;
+		d["effective_tick_hz"] = 0.0;
+		d["last_capture_total_usec"] = (int64_t)0;
+		d["last_pass_usec"] = Dictionary();
+		return d;
+	}
+
+	d["active"] = singleton->_has_live_sim();
+	d["scene_path"] = singleton->current_scene_path;
+	d["total_ticks"] = singleton->total_ticks;
+	d["sim_time"] = singleton->sim_time;
+	d["last_step_ticks"] = singleton->last_step_ticks;
+	d["last_step_physics_usec"] = (int64_t)singleton->last_step_physics_usec;
+	d["last_usec_per_tick"] = singleton->last_usec_per_tick;
+	d["effective_tick_hz"] = (singleton->last_usec_per_tick > 0.0) ? (1000000.0 / singleton->last_usec_per_tick) : 0.0;
+	d["last_capture_total_usec"] = (int64_t)singleton->last_capture_total_usec;
+	d["last_pass_usec"] = singleton->last_pass_usec.duplicate();
+	return d;
+}
+
+Array SimCaptureService::get_trace_events(bool p_clear) {
+	Array out;
+	if (!singleton) {
+		return out;
+	}
+	for (int i = 0; i < singleton->trace_count; i++) {
+		const TraceSpan &sp = singleton->trace_events[(singleton->trace_head + i) % MAX_TRACE_EVENTS];
+		Dictionary ev;
+		ev["name"] = sp.name;
+		ev["cat"] = sp.cat;
+		ev["ph"] = "X";
+		ev["ts"] = (int64_t)sp.ts_usec;
+		ev["dur"] = (int64_t)sp.dur_usec;
+		ev["pid"] = sp.pid;
+		ev["tid"] = sp.tid;
+		ev["args"] = sp.args;
+		out.push_back(ev);
+	}
+	if (p_clear) {
+		singleton->trace_events.clear();
+		singleton->trace_head = 0;
+		singleton->trace_count = 0;
+	}
+	return out;
+}
+
+void SimCaptureService::_record_trace_span(const String &p_name, const String &p_cat, uint64_t p_ts_usec, uint64_t p_dur_usec, const Dictionary &p_args, int64_t p_tid) {
+	TraceSpan sp;
+	sp.name = p_name;
+	sp.cat = p_cat;
+	sp.ts_usec = p_ts_usec;
+	sp.dur_usec = p_dur_usec;
+	sp.pid = OS::get_singleton() ? (int64_t)OS::get_singleton()->get_process_id() : (int64_t)0;
+	sp.tid = p_tid;
+	sp.args = p_args;
+
+	if (trace_events.size() < MAX_TRACE_EVENTS) {
+		trace_events.resize(MAX_TRACE_EVENTS);
+	}
+	if (trace_count < MAX_TRACE_EVENTS) {
+		int idx = (trace_head + trace_count) % MAX_TRACE_EVENTS;
+		trace_events.write[idx] = sp;
+		trace_count++;
+	} else {
+		trace_events.write[trace_head] = sp;
+		trace_head = (trace_head + 1) % MAX_TRACE_EVENTS;
+	}
 }
 
 void SimCaptureService::shutdown() {
 	_stop_sim();
+	_destroy_viewport();
 	_release_shaders();
+	trace_events.clear();
+	trace_head = 0;
+	trace_count = 0;
 }
 
 void SimCaptureService::_ensure_shaders() {
+	if (cached_flat_env.is_null()) {
+		cached_flat_env.instantiate();
+		cached_flat_env->set_background(Environment::BG_COLOR);
+		cached_flat_env->set_bg_color(Color(0.0f, 0.0f, 0.0f, 1.0f));
+		cached_flat_env->set_bg_energy_multiplier(1.0f);
+		cached_flat_env->set_ambient_source(Environment::AMBIENT_SOURCE_DISABLED);
+		cached_flat_env->set_reflection_source(Environment::REFLECTION_SOURCE_DISABLED);
+		cached_flat_env->set_tonemapper(Environment::TONE_MAPPER_LINEAR);
+		cached_flat_env->set_tonemap_exposure(1.0f);
+		cached_flat_env->set_tonemap_white(1.0f);
+		cached_flat_env->set_glow_enabled(false);
+		cached_flat_env->set_fog_enabled(false);
+		cached_flat_env->set_volumetric_fog_enabled(false);
+		cached_flat_env->set_ssao_enabled(false);
+		cached_flat_env->set_ssil_enabled(false);
+		cached_flat_env->set_sdfgi_enabled(false);
+		cached_flat_env->set_ssr_enabled(false);
+		cached_flat_env->set_adjustment_enabled(false);
+	}
 	if (depth_shader.is_null()) {
 		depth_shader.instantiate();
 		depth_shader->set_code(DEPTH_SHADER_CODE);
@@ -505,6 +866,9 @@ void SimCaptureService::_ensure_shaders() {
 }
 
 void SimCaptureService::_release_shaders() {
+	cached_flat_env.unref();
+	node_id_3d_pool.clear();
+	node_id_2d_pool.clear();
 	depth_material.unref();
 	depth_shader.unref();
 	normal_material.unref();
@@ -526,12 +890,7 @@ bool SimCaptureService::_has_live_sim() const {
 	return true;
 }
 
-void SimCaptureService::_stop_sim() {
-	if (Input::get_singleton()) {
-		Input::get_singleton()->release_pressed_events();
-		Input::get_singleton()->flush_buffered_events();
-	}
-
+void SimCaptureService::_destroy_viewport() {
 	if (sim_viewport) {
 		// Guard against SceneTree::finalize() having already freed sim_viewport before Main::cleanup().
 		if (ObjectDB::get_instance(sim_viewport_id) == sim_viewport) {
@@ -539,15 +898,69 @@ void SimCaptureService::_stop_sim() {
 				sim_viewport->get_parent()->remove_child(sim_viewport);
 			}
 			memdelete(sim_viewport);
+			if (MessageQueue::get_singleton()) {
+				MessageQueue::get_singleton()->flush();
+			}
+			if (RenderingServer::get_singleton()) {
+				RenderingServer::get_singleton()->sync();
+			}
 		}
 		sim_viewport = nullptr;
 		sim_viewport_id = ObjectID();
+	} else {
+		sim_viewport_id = ObjectID();
+	}
+	has_captured_once = false;
+}
+
+void SimCaptureService::_stop_sim() {
+	if (Input::get_singleton()) {
+		Input::get_singleton()->release_pressed_events();
+		Input::get_singleton()->flush_buffered_events();
+	}
+
+	// Detach & free sim_root cleanly while keeping sim_viewport warm for reuse across sim.start/sim.stop.
+	if (sim_root) {
+		if (ObjectDB::get_instance(sim_root_id) == sim_root) {
+			if (sim_root->get_parent()) {
+				sim_root->get_parent()->remove_child(sim_root);
+			}
+			memdelete(sim_root);
+		}
 		sim_root = nullptr;
 		sim_root_id = ObjectID();
 	} else {
-		sim_viewport_id = ObjectID();
-		sim_root = nullptr;
 		sim_root_id = ObjectID();
+	}
+
+	if (sim_viewport && ObjectDB::get_instance(sim_viewport_id) == sim_viewport) {
+		while (sim_viewport->get_child_count() > 0) {
+			Node *ch = sim_viewport->get_child(sim_viewport->get_child_count() - 1);
+			sim_viewport->remove_child(ch);
+			memdelete(ch);
+		}
+		sim_viewport->set_update_mode(SubViewport::UPDATE_DISABLED);
+		sim_viewport->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
+		sim_viewport->set_transparent_background(false);
+		sim_viewport->set_canvas_cull_mask(0xffffffff);
+		sim_viewport->set_msaa_3d(Viewport::MSAA_DISABLED);
+		sim_viewport->set_msaa_2d(Viewport::MSAA_DISABLED);
+		sim_viewport->set_screen_space_aa(Viewport::SCREEN_SPACE_AA_DISABLED);
+		sim_viewport->set_use_taa(false);
+		sim_viewport->set_use_debanding(false);
+		sim_viewport->set_use_hdr_2d(false);
+		sim_viewport->set_scaling_3d_scale(1.0f);
+		Ref<World3D> w3 = sim_viewport->get_world_3d();
+		if (w3.is_valid()) {
+			w3->set_environment(Ref<Environment>());
+			w3->set_fallback_environment(Ref<Environment>());
+			w3->set_camera_attributes(Ref<CameraAttributes>());
+			w3->set_compositor(Ref<Compositor>());
+		}
+	} else {
+		sim_viewport = nullptr;
+		sim_viewport_id = ObjectID();
+		has_captured_once = false;
 	}
 
 	if (MessageQueue::get_singleton()) {
@@ -560,7 +973,11 @@ void SimCaptureService::_stop_sim() {
 	current_scene_path = String();
 	total_ticks = 0;
 	sim_time = 0.0;
-	has_captured_once = false;
+	last_step_ticks = 0;
+	last_step_physics_usec = 0;
+	last_usec_per_tick = 0.0;
+	last_capture_total_usec = 0;
+	last_pass_usec.clear();
 }
 
 Node *SimCaptureService::_resolve_sim_node(const String &p_node_path) const {
@@ -727,377 +1144,6 @@ Ref<Image> SimCaptureService::_readback_viewport_image() {
 		return Ref<Image>();
 	}
 	return vtex->get_image();
-}
-
-// ---------------------------------------------------------------------------
-// Multi-buffer capture implementations
-// ---------------------------------------------------------------------------
-
-bool SimCaptureService::_capture_rgb(const String &p_out_path, double p_step, Dictionary &r_info, String &r_err) {
-	int frames = has_captured_once ? 1 : 2;
-	_render_viewport_frames(frames, p_step);
-	has_captured_once = true;
-
-	Ref<Image> img = _readback_viewport_image();
-	if (img.is_null() || img->is_empty()) {
-		r_err = "SubViewport texture readback returned empty image (verify --rendering-driver vulkan or d3d12 is active).";
-		return false;
-	}
-
-	if (img->get_format() != Image::FORMAT_RGBA8 && img->get_format() != Image::FORMAT_RGB8) {
-		img->convert(Image::FORMAT_RGBA8);
-	}
-
-	Error err = img->save_png(p_out_path);
-	if (err != OK) {
-		r_err = vformat("Failed to save RGB PNG to '%s' (err=%d).", p_out_path, (int)err);
-		return false;
-	}
-
-	int w = img->get_width();
-	int h = img->get_height();
-	int64_t non_black = 0;
-	double luma_sum = 0.0;
-	for (int y = 0; y < h; y++) {
-		for (int x = 0; x < w; x++) {
-			Color c = img->get_pixel(x, y);
-			double luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-			luma_sum += luma;
-			if (c.r > 0.004f || c.g > 0.004f || c.b > 0.004f) {
-				non_black++;
-			}
-		}
-	}
-
-	r_info["path"] = p_out_path;
-	r_info["width"] = w;
-	r_info["height"] = h;
-	r_info["non_black_pixels"] = non_black;
-	r_info["mean_luma"] = (w * h > 0) ? (luma_sum / double(w * h)) : 0.0;
-	return true;
-}
-
-bool SimCaptureService::_capture_depth(const String &p_out_path, const Dictionary &p_args, Dictionary &r_info, String &r_err) {
-	_ensure_shaders();
-
-	Camera3D *cam = sim_viewport ? sim_viewport->get_camera_3d() : nullptr;
-	float near_plane = cam ? (float)cam->get_near() : 0.05f;
-	float far_plane = cam ? (float)cam->get_far() : 100.0f;
-	if (p_args.has("depth_near")) {
-		near_plane = MAX(0.001f, (float)double(p_args["depth_near"]));
-	}
-	if (p_args.has("depth_far")) {
-		far_plane = MAX(near_plane + 0.01f, (float)double(p_args["depth_far"]));
-	}
-
-	depth_material->set_shader_parameter("near_plane", near_plane);
-	depth_material->set_shader_parameter("far_plane", far_plane);
-
-	Ref<Image> img;
-	{
-		AuxiliaryPassGuard guard(sim_viewport);
-		// Background white = 1.0 (far plane) matches clamp((-VERTEX.z - near)/(far - near), 0, 1).
-		guard.apply_clean_environment(Color(1.0f, 1.0f, 1.0f, 1.0f), true);
-
-		Vector<GeometryInstance3D *> geoms;
-		_collect_geoms_recursive(sim_root, geoms);
-		for (int i = 0; i < geoms.size(); i++) {
-			guard.save_geom(geoms[i]);
-			geoms[i]->set_material_override(depth_material);
-			geoms[i]->set_material_overlay(Ref<Material>());
-		}
-
-		_render_viewport_frames(2, 0.0);
-		img = _readback_viewport_image();
-	}
-
-	if (img.is_null() || img->is_empty()) {
-		r_err = "Depth pass readback returned empty image.";
-		return false;
-	}
-
-	if (img->get_format() != Image::FORMAT_RGBA8 && img->get_format() != Image::FORMAT_RGB8) {
-		img->convert(Image::FORMAT_RGBA8);
-	}
-
-	Error err = img->save_png(p_out_path);
-	if (err != OK) {
-		r_err = vformat("Failed to save Depth PNG to '%s' (err=%d).", p_out_path, (int)err);
-		return false;
-	}
-
-	int w = img->get_width();
-	int h = img->get_height();
-	float min_d = 1.0f;
-	float max_d = 0.0f;
-	int64_t geometry_pixels = 0;
-	for (int y = 0; y < h; y++) {
-		for (int x = 0; x < w; x++) {
-			float d = img->get_pixel(x, y).r;
-			if (d < 0.996f) {
-				geometry_pixels++;
-				if (d < min_d) {
-					min_d = d;
-				}
-				if (d > max_d) {
-					max_d = d;
-				}
-			}
-		}
-	}
-	if (geometry_pixels == 0) {
-		min_d = 1.0f;
-		max_d = 1.0f;
-	}
-
-	r_info["path"] = p_out_path;
-	r_info["width"] = w;
-	r_info["height"] = h;
-	r_info["near"] = near_plane;
-	r_info["far"] = far_plane;
-	r_info["min_depth"] = min_d;
-	r_info["max_depth"] = max_d;
-	r_info["geometry_pixels"] = geometry_pixels;
-	r_info["has_3d_camera"] = (cam != nullptr);
-	r_info["background"] = "white (1.0 = far)";
-	return true;
-}
-
-bool SimCaptureService::_capture_normal(const String &p_out_path, Dictionary &r_info, String &r_err) {
-	_ensure_shaders();
-
-	Camera3D *cam = sim_viewport ? sim_viewport->get_camera_3d() : nullptr;
-	Ref<Image> img;
-	{
-		AuxiliaryPassGuard guard(sim_viewport);
-		guard.apply_clean_environment(Color(0.0f, 0.0f, 0.0f, 1.0f), true);
-
-		Vector<GeometryInstance3D *> geoms;
-		_collect_geoms_recursive(sim_root, geoms);
-		for (int i = 0; i < geoms.size(); i++) {
-			guard.save_geom(geoms[i]);
-			geoms[i]->set_material_override(normal_material);
-			geoms[i]->set_material_overlay(Ref<Material>());
-		}
-
-		_render_viewport_frames(2, 0.0);
-		img = _readback_viewport_image();
-	}
-
-	if (img.is_null() || img->is_empty()) {
-		r_err = "Normal pass readback returned empty image.";
-		return false;
-	}
-
-	if (img->get_format() != Image::FORMAT_RGBA8 && img->get_format() != Image::FORMAT_RGB8) {
-		img->convert(Image::FORMAT_RGBA8);
-	}
-
-	Error err = img->save_png(p_out_path);
-	if (err != OK) {
-		r_err = vformat("Failed to save Normal PNG to '%s' (err=%d).", p_out_path, (int)err);
-		return false;
-	}
-
-	r_info["path"] = p_out_path;
-	r_info["width"] = img->get_width();
-	r_info["height"] = img->get_height();
-	r_info["space"] = "view_space";
-	r_info["encoding"] = "NORMAL * 0.5 + 0.5";
-	r_info["has_3d_camera"] = (cam != nullptr);
-	r_info["background"] = "black";
-	return true;
-}
-
-bool SimCaptureService::_capture_node_id_mask(const String &p_out_path, Dictionary &r_info, Dictionary &r_legend, String &r_err) {
-	_ensure_shaders();
-
-	struct MaskEntry {
-		uint32_t id = 0;
-		uint8_t r = 0;
-		uint8_t g = 0;
-		uint8_t b = 0;
-		String path;
-		String class_name;
-		String domain; // "3d" | "2d"
-		int64_t pixel_count = 0;
-		int min_x = INT32_MAX;
-		int min_y = INT32_MAX;
-		int max_x = -1;
-		int max_y = -1;
-	};
-
-	Vector<MaskEntry> entries;
-	Ref<Image> img;
-
-	{
-		AuxiliaryPassGuard guard(sim_viewport);
-		// Solid black #000000 background, linear tonemapper, zero AA/MSAA/TAA/debanding/HDR2D.
-		guard.apply_clean_environment(Color(0.0f, 0.0f, 0.0f, 1.0f), false);
-
-		Vector<GeometryInstance3D *> geoms;
-		Vector<CanvasItem *> canvas_items;
-		_collect_visible_renderables_recursive(sim_root, geoms, canvas_items);
-
-		// Keep temporary override materials alive through the draw + sync call, then release cleanly.
-		Vector<Ref<ShaderMaterial>> temp_materials;
-		uint32_t next_id = 1;
-
-		for (int i = 0; i < geoms.size(); i++) {
-			GeometryInstance3D *g = geoms[i];
-			uint32_t id = next_id++;
-			uint8_t r = (uint8_t)((id >> 16) & 0xFF);
-			uint8_t gr = (uint8_t)((id >> 8) & 0xFF);
-			uint8_t b = (uint8_t)(id & 0xFF);
-
-			MaskEntry entry;
-			entry.id = id;
-			entry.r = r;
-			entry.g = gr;
-			entry.b = b;
-			entry.path = _relative_sim_path(g, sim_root);
-			entry.class_name = g->get_class();
-			entry.domain = "3d";
-			entries.push_back(entry);
-
-			Ref<ShaderMaterial> mat;
-			mat.instantiate();
-			mat->set_shader(node_id_3d_shader);
-			mat->set_shader_parameter("id_srgb", Vector3(float(r) / 255.0f, float(gr) / 255.0f, float(b) / 255.0f));
-			temp_materials.push_back(mat);
-
-			guard.save_geom(g);
-			g->set_material_override(mat);
-			g->set_material_overlay(Ref<Material>());
-		}
-
-		for (int i = 0; i < canvas_items.size(); i++) {
-			CanvasItem *ci = canvas_items[i];
-			uint32_t id = next_id++;
-			uint8_t r = (uint8_t)((id >> 16) & 0xFF);
-			uint8_t gr = (uint8_t)((id >> 8) & 0xFF);
-			uint8_t b = (uint8_t)(id & 0xFF);
-
-			MaskEntry entry;
-			entry.id = id;
-			entry.r = r;
-			entry.g = gr;
-			entry.b = b;
-			entry.path = _relative_sim_path(ci, sim_root);
-			entry.class_name = ci->get_class();
-			entry.domain = "2d";
-			entries.push_back(entry);
-
-			Ref<ShaderMaterial> mat;
-			mat.instantiate();
-			mat->set_shader(node_id_2d_shader);
-			mat->set_shader_parameter("id_srgb", Vector3(float(r) / 255.0f, float(gr) / 255.0f, float(b) / 255.0f));
-			temp_materials.push_back(mat);
-
-			guard.save_canvas_item(ci);
-			ci->set_use_parent_material(false);
-			ci->set_material(mat);
-		}
-
-		_render_viewport_frames(2, 0.0);
-		img = _readback_viewport_image();
-		// Guard destructor restores EVERY material, environment, and viewport AA setting here.
-	}
-
-	if (img.is_null() || img->is_empty()) {
-		r_err = "node_id_mask pass readback returned empty image.";
-		return false;
-	}
-
-	if (img->get_format() != Image::FORMAT_RGBA8) {
-		img->convert(Image::FORMAT_RGBA8);
-	}
-
-	Error err = img->save_png(p_out_path);
-	if (err != OK) {
-		r_err = vformat("Failed to save node_id_mask PNG to '%s' (err=%d).", p_out_path, (int)err);
-		return false;
-	}
-
-	int w = img->get_width();
-	int h = img->get_height();
-	Vector<uint8_t> data = img->get_data();
-	const uint8_t *ptr = data.ptr();
-	int64_t background_pixels = 0;
-	int64_t unmatched_pixels = 0;
-
-	if (data.size() >= w * h * 4) {
-		for (int y = 0; y < h; y++) {
-			const uint8_t *row = ptr + (size_t(y) * size_t(w) * 4);
-			for (int x = 0; x < w; x++) {
-				uint8_t r = row[x * 4 + 0];
-				uint8_t g = row[x * 4 + 1];
-				uint8_t b = row[x * 4 + 2];
-				uint32_t id = (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
-				if (id == 0) {
-					background_pixels++;
-				} else if (id <= (uint32_t)entries.size()) {
-					MaskEntry &e = entries.write[id - 1];
-					e.pixel_count++;
-					if (x < e.min_x) {
-						e.min_x = x;
-					}
-					if (y < e.min_y) {
-						e.min_y = y;
-					}
-					if (x > e.max_x) {
-						e.max_x = x;
-					}
-					if (y > e.max_y) {
-						e.max_y = y;
-					}
-				} else {
-					unmatched_pixels++;
-				}
-			}
-		}
-	}
-
-	int visible_node_count = 0;
-	for (int i = 0; i < entries.size(); i++) {
-		const MaskEntry &e = entries[i];
-		Dictionary item;
-		Array rgb;
-		rgb.push_back((int)e.r);
-		rgb.push_back((int)e.g);
-		rgb.push_back((int)e.b);
-		item["rgb"] = rgb;
-		item["hex"] = vformat("#%02x%02x%02x", (int)e.r, (int)e.g, (int)e.b);
-		item["path"] = e.path;
-		item["class"] = e.class_name;
-		item["domain"] = e.domain;
-		item["pixel_count"] = e.pixel_count;
-		Array bbox;
-		if (e.pixel_count > 0) {
-			visible_node_count++;
-			bbox.push_back(e.min_x);
-			bbox.push_back(e.min_y);
-			bbox.push_back(e.max_x - e.min_x + 1);
-			bbox.push_back(e.max_y - e.min_y + 1);
-		} else {
-			bbox.push_back(0);
-			bbox.push_back(0);
-			bbox.push_back(0);
-			bbox.push_back(0);
-		}
-		item["bbox"] = bbox;
-		r_legend[itos(e.id)] = item;
-	}
-
-	r_info["path"] = p_out_path;
-	r_info["width"] = w;
-	r_info["height"] = h;
-	r_info["assigned_nodes"] = entries.size();
-	r_info["visible_nodes"] = visible_node_count;
-	r_info["background_pixels"] = background_pixels;
-	r_info["unmatched_pixels"] = unmatched_pixels;
-	r_info["legend"] = r_legend;
-	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1459,17 +1505,37 @@ AuthoringOpResult SimCaptureService::_cmd_start(const Dictionary &p_args, Author
 		return AuthoringOpResult::failure("SCENE_INSTANTIATE_FAILED", res_path, "PackedScene::instantiate() returned null for '" + res_path + "'.");
 	}
 
-	SubViewport *vp = memnew(SubViewport);
-	vp->set_name("AuthoringSimViewport");
-	vp->set_size(vp_size);
-	vp->set_use_own_world_3d(true);
-	vp->set_update_mode(SubViewport::UPDATE_ALWAYS);
-	vp->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
-	vp->set_transparent_background(transp);
-	vp->set_handle_input_locally(true);
-
-	tree->get_root()->add_child(vp);
+	SubViewport *vp = nullptr;
+	if (sim_viewport && ObjectDB::get_instance(sim_viewport_id) == sim_viewport) {
+		vp = sim_viewport;
+		if (vp->get_parent() != tree->get_root()) {
+			if (vp->get_parent()) {
+				vp->get_parent()->remove_child(vp);
+			}
+			tree->get_root()->add_child(vp);
+		}
+		if (vp->get_size() != vp_size) {
+			vp->set_size(vp_size);
+			has_captured_once = false;
+		}
+		vp->set_update_mode(SubViewport::UPDATE_ALWAYS);
+		vp->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
+		vp->set_transparent_background(transp);
+		vp->set_handle_input_locally(true);
+	} else {
+		vp = memnew(SubViewport);
+		vp->set_name("AuthoringSimViewport");
+		vp->set_size(vp_size);
+		vp->set_use_own_world_3d(true);
+		vp->set_update_mode(SubViewport::UPDATE_ALWAYS);
+		vp->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
+		vp->set_transparent_background(transp);
+		vp->set_handle_input_locally(true);
+		tree->get_root()->add_child(vp);
+		has_captured_once = false;
+	}
 	vp->add_child(instance);
+	_ensure_shaders();
 
 #ifndef PHYSICS_3D_DISABLED
 	if (PhysicsServer3D::get_singleton()) {
@@ -1505,7 +1571,6 @@ AuthoringOpResult SimCaptureService::_cmd_start(const Dictionary &p_args, Author
 	transparent_bg = transp;
 	total_ticks = 0;
 	sim_time = 0.0;
-	has_captured_once = false;
 
 	Dictionary res_dict;
 	res_dict["running"] = true;
@@ -1539,6 +1604,7 @@ AuthoringOpResult SimCaptureService::_cmd_start(const Dictionary &p_args, Author
 }
 
 AuthoringOpResult SimCaptureService::_cmd_step(const Dictionary &p_args, AuthoringContext &p_ctx) {
+	uint64_t step_total_t0 = OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 0;
 	if (!_has_live_sim()) {
 		return AuthoringOpResult::failure("SIM_NOT_RUNNING", "sim.step", "No simulation is running. Call sim.start first.");
 	}
@@ -1703,6 +1769,27 @@ AuthoringOpResult SimCaptureService::_cmd_step(const Dictionary &p_args, Authori
 			}
 		}
 	}
+	uint64_t total_usec = OS::get_singleton() ? (OS::get_singleton()->get_ticks_usec() - step_total_t0) : elapsed_usec;
+	double usec_per_tick = (ticks > 0) ? (double(elapsed_usec) / double(ticks)) : 0.0;
+
+	last_step_ticks = ticks;
+	last_step_physics_usec = elapsed_usec;
+	last_usec_per_tick = usec_per_tick;
+
+	Dictionary timing_usec;
+	timing_usec["physics_usec"] = (int64_t)elapsed_usec;
+	timing_usec["total_usec"] = (int64_t)total_usec;
+	timing_usec["usec_per_tick"] = usec_per_tick;
+	res_dict["timing_usec"] = timing_usec;
+
+	{
+		Dictionary trace_args;
+		trace_args["ticks"] = ticks;
+		trace_args["fixed_dt"] = fixed_dt;
+		trace_args["scene_path"] = current_scene_path;
+		_record_trace_span("sim.step", "sim.physics", t0_usec, elapsed_usec, trace_args, 0);
+	}
+
 	res_dict["error_count"] = err_count;
 	res_dict["diagnostics"] = diag_arr;
 	op.result = res_dict;
@@ -1710,6 +1797,7 @@ AuthoringOpResult SimCaptureService::_cmd_step(const Dictionary &p_args, Authori
 }
 
 AuthoringOpResult SimCaptureService::_cmd_step_and_capture(const Dictionary &p_args, AuthoringContext &p_ctx) {
+	uint64_t total_t0 = OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 0;
 	String scene_path = p_args.get("scene_path", String());
 	bool restart = bool(p_args.get("restart", false));
 
@@ -1765,6 +1853,7 @@ AuthoringOpResult SimCaptureService::_cmd_step_and_capture(const Dictionary &p_a
 	}
 	bool has_inputs = p_args.has("inputs") && p_args["inputs"].get_type() == Variant::ARRAY && Array(p_args["inputs"]).size() > 0;
 	double step_elapsed_ms = 0.0;
+	uint64_t physics_usec = 0;
 
 	if (ticks > 0 || has_inputs) {
 		AuthoringOpResult step_res = _cmd_step(p_args, p_ctx);
@@ -1775,6 +1864,10 @@ AuthoringOpResult SimCaptureService::_cmd_step_and_capture(const Dictionary &p_a
 		if (step_res.result.get_type() == Variant::DICTIONARY) {
 			Dictionary sd = step_res.result;
 			step_elapsed_ms = double(sd.get("elapsed_ms", 0.0));
+			if (sd.has("timing_usec") && sd["timing_usec"].get_type() == Variant::DICTIONARY) {
+				Dictionary td = sd["timing_usec"];
+				physics_usec = (uint64_t)MAX((int64_t)0, (int64_t)td.get("physics_usec", (int64_t)0));
+			}
 			if (sd.has("diagnostics") && sd["diagnostics"].get_type() == Variant::ARRAY) {
 				Array arr = sd["diagnostics"];
 				for (int i = 0; i < arr.size(); i++) {
@@ -1850,43 +1943,235 @@ AuthoringOpResult SimCaptureService::_cmd_step_and_capture(const Dictionary &p_a
 		capture_kinds.push_back("rgb");
 	}
 
-	// 6. Execute each capture pass.
-	Dictionary captures_dict;
-	Dictionary legend_dict;
-	Vector<AuthoringArtifact> artifacts;
+	// 6. Execute capture passes:
+	//    Phase A: RGB GPU render + readback (uses original scene materials & environment).
+	//    Phase B: ONE shared AuxiliaryPassGuard + ONE renderable walk across depth/normal/node_id_mask
+	//             (2 frames on first aux pass to settle linear tonemap/BG_COLOR/disabled AA, 1 frame per subsequent aux pass).
+	//    Phase C: Parallel fast lossless PNG encode (PNG_IMAGE_FLAG_FAST) + direct scanline stats via WorkerThreadPool.
+	OS *os = OS::get_singleton();
+	uint64_t capture_passes_t0 = os ? os->get_ticks_usec() : 0;
+
+	Vector<CaptureJob> jobs;
+	Vector<int> rgb_job_indices;
+	Vector<int> aux_job_indices;
+	bool need_node_id_mask = false;
 	String cap_err;
 	bool cap_ok = true;
 
 	for (int i = 0; i < capture_kinds.size(); i++) {
 		const String &kind = capture_kinds[i];
-		String out_path = out_dir.path_join(prefix + "_" + kind + ".png");
-		Dictionary info;
-
-		if (kind == "rgb") {
-			cap_ok = _capture_rgb(out_path, fixed_dt, info, cap_err);
-		} else if (kind == "depth") {
-			cap_ok = _capture_depth(out_path, p_args, info, cap_err);
-		} else if (kind == "normal") {
-			cap_ok = _capture_normal(out_path, info, cap_err);
-		} else if (kind == "node_id_mask") {
-			cap_ok = _capture_node_id_mask(out_path, info, legend_dict, cap_err);
-		} else {
+		if (kind != "rgb" && kind != "depth" && kind != "normal" && kind != "node_id_mask") {
 			cap_ok = false;
 			cap_err = "Unsupported capture kind '" + kind + "'. Expected one of: rgb, depth, normal, node_id_mask.";
-		}
-
-		if (!cap_ok) {
 			break;
 		}
-
-		captures_dict[kind] = info;
-		AuthoringArtifact art;
-		art.kind = kind;
-		art.path = out_path;
-		artifacts.push_back(art);
+		CaptureJob job;
+		job.kind = kind;
+		job.out_path = out_dir.path_join(prefix + "_" + kind + ".png");
+		jobs.push_back(job);
+		int idx = jobs.size() - 1;
+		if (kind == "rgb") {
+			rgb_job_indices.push_back(idx);
+		} else {
+			aux_job_indices.push_back(idx);
+			if (kind == "node_id_mask") {
+				need_node_id_mask = true;
+			}
+		}
 	}
 
-	// Restore camera overrides cleanly.
+	Dictionary gpu_timestamps;
+	int rd_ts_budget = 0;
+	bool rd_ts_enabled = _rd_can_capture_timestamps(rd_ts_budget);
+	int rd_ts_emitted = 0;
+
+	// Phase A: RGB GPU render + readback.
+	if (cap_ok && !rgb_job_indices.is_empty()) {
+		for (int ri = 0; ri < rgb_job_indices.size(); ri++) {
+			CaptureJob &job = jobs.write[rgb_job_indices[ri]];
+			job.gpu_t0_usec = os ? os->get_ticks_usec() : 0;
+			if (rd_ts_enabled) {
+				_rd_emit_timestamp("sim_capture_rgb_begin", rd_ts_emitted, rd_ts_budget);
+			}
+			int frames = has_captured_once ? 1 : 2;
+			_render_viewport_frames(frames, fixed_dt);
+			has_captured_once = true;
+			job.image = _readback_viewport_image();
+			if (rd_ts_enabled) {
+				_rd_emit_timestamp("sim_capture_rgb_end", rd_ts_emitted, rd_ts_budget);
+				_harvest_rd_timestamps(gpu_timestamps);
+			}
+			job.gpu_readback_usec = os ? (os->get_ticks_usec() - job.gpu_t0_usec) : 0;
+			if (job.image.is_null() || job.image->is_empty()) {
+				cap_ok = false;
+				cap_err = "SubViewport texture readback returned empty image (verify --rendering-driver vulkan or d3d12 is active).";
+				break;
+			}
+		}
+	}
+
+	// Phase B: Shared AuxiliaryPassGuard for depth / normal / node_id_mask.
+	if (cap_ok && !aux_job_indices.is_empty()) {
+		_ensure_shaders();
+
+		Camera3D *cam = sim_viewport ? sim_viewport->get_camera_3d() : nullptr;
+		float near_plane = cam ? (float)cam->get_near() : 0.05f;
+		float far_plane = cam ? (float)cam->get_far() : 100.0f;
+		if (p_args.has("depth_near")) {
+			near_plane = MAX(0.001f, (float)double(p_args["depth_near"]));
+		}
+		if (p_args.has("depth_far")) {
+			far_plane = MAX(near_plane + 0.01f, (float)double(p_args["depth_far"]));
+		}
+
+		{
+			AuxiliaryPassGuard guard(sim_viewport);
+			Vector<GeometryInstance3D *> geoms;
+			Vector<CanvasItem *> canvas_items;
+			_collect_visible_renderables_recursive(sim_root, geoms, canvas_items);
+
+			for (int g_idx = 0; g_idx < geoms.size(); g_idx++) {
+				guard.save_geom(geoms[g_idx]);
+			}
+			if (need_node_id_mask) {
+				for (int c_idx = 0; c_idx < canvas_items.size(); c_idx++) {
+					guard.save_canvas_item(canvas_items[c_idx]);
+				}
+				while (node_id_3d_pool.size() < geoms.size()) {
+					Ref<ShaderMaterial> mat;
+					mat.instantiate();
+					mat->set_shader(node_id_3d_shader);
+					node_id_3d_pool.push_back(mat);
+				}
+				while (node_id_2d_pool.size() < canvas_items.size()) {
+					Ref<ShaderMaterial> mat;
+					mat.instantiate();
+					mat->set_shader(node_id_2d_shader);
+					node_id_2d_pool.push_back(mat);
+				}
+			}
+
+			bool aux_env_applied = false;
+			for (int ai = 0; ai < aux_job_indices.size(); ai++) {
+				CaptureJob &job = jobs.write[aux_job_indices[ai]];
+				job.gpu_t0_usec = os ? os->get_ticks_usec() : 0;
+				job.has_3d_camera = (cam != nullptr);
+				const int aux_frames = aux_env_applied ? 1 : 2;
+
+				if (job.kind == "depth") {
+					job.depth_near = near_plane;
+					job.depth_far = far_plane;
+					depth_material->set_shader_parameter("near_plane", near_plane);
+					depth_material->set_shader_parameter("far_plane", far_plane);
+
+					// Background white = 1.0 (far plane) matches clamp((-VERTEX.z - near)/(far - near), 0, 1).
+					const Color bg_white(1.0f, 1.0f, 1.0f, 1.0f);
+					if (!aux_env_applied) {
+						guard.apply_clean_environment(bg_white, true, cached_flat_env);
+						aux_env_applied = true;
+					} else {
+						guard.switch_environment_bg(bg_white, true, cached_flat_env);
+					}
+
+					for (int g_idx = 0; g_idx < geoms.size(); g_idx++) {
+						geoms[g_idx]->set_material_override(depth_material);
+						geoms[g_idx]->set_material_overlay(Ref<Material>());
+					}
+				} else if (job.kind == "normal") {
+					const Color bg_black(0.0f, 0.0f, 0.0f, 1.0f);
+					if (!aux_env_applied) {
+						guard.apply_clean_environment(bg_black, true, cached_flat_env);
+						aux_env_applied = true;
+					} else {
+						guard.switch_environment_bg(bg_black, true, cached_flat_env);
+					}
+
+					for (int g_idx = 0; g_idx < geoms.size(); g_idx++) {
+						geoms[g_idx]->set_material_override(normal_material);
+						geoms[g_idx]->set_material_overlay(Ref<Material>());
+					}
+				} else if (job.kind == "node_id_mask") {
+					// Solid black #000000 background, linear tonemapper, zero AA/MSAA/TAA/debanding/HDR2D.
+					const Color bg_black(0.0f, 0.0f, 0.0f, 1.0f);
+					if (!aux_env_applied) {
+						guard.apply_clean_environment(bg_black, false, cached_flat_env);
+						aux_env_applied = true;
+					} else {
+						guard.switch_environment_bg(bg_black, false, cached_flat_env);
+					}
+
+					uint32_t next_id = 1;
+					job.mask_entries.clear();
+					for (int g_idx = 0; g_idx < geoms.size(); g_idx++) {
+						GeometryInstance3D *g = geoms[g_idx];
+						uint32_t id = next_id++;
+						uint8_t r = (uint8_t)((id >> 16) & 0xFF);
+						uint8_t gr = (uint8_t)((id >> 8) & 0xFF);
+						uint8_t b = (uint8_t)(id & 0xFF);
+
+						MaskEntry entry;
+						entry.id = id;
+						entry.r = r;
+						entry.g = gr;
+						entry.b = b;
+						entry.path = _relative_sim_path(g, sim_root);
+						entry.class_name = g->get_class();
+						entry.domain = "3d";
+						job.mask_entries.push_back(entry);
+
+						Ref<ShaderMaterial> mat = node_id_3d_pool[g_idx];
+						mat->set_shader_parameter("id_srgb", Vector3(float(r) / 255.0f, float(gr) / 255.0f, float(b) / 255.0f));
+						g->set_material_override(mat);
+						g->set_material_overlay(Ref<Material>());
+					}
+
+					for (int c_idx = 0; c_idx < canvas_items.size(); c_idx++) {
+						CanvasItem *ci = canvas_items[c_idx];
+						uint32_t id = next_id++;
+						uint8_t r = (uint8_t)((id >> 16) & 0xFF);
+						uint8_t gr = (uint8_t)((id >> 8) & 0xFF);
+						uint8_t b = (uint8_t)(id & 0xFF);
+
+						MaskEntry entry;
+						entry.id = id;
+						entry.r = r;
+						entry.g = gr;
+						entry.b = b;
+						entry.path = _relative_sim_path(ci, sim_root);
+						entry.class_name = ci->get_class();
+						entry.domain = "2d";
+						job.mask_entries.push_back(entry);
+
+						Ref<ShaderMaterial> mat = node_id_2d_pool[c_idx];
+						mat->set_shader_parameter("id_srgb", Vector3(float(r) / 255.0f, float(gr) / 255.0f, float(b) / 255.0f));
+						ci->set_use_parent_material(false);
+						ci->set_material(mat);
+					}
+				}
+
+				if (rd_ts_enabled) {
+					_rd_emit_timestamp("sim_capture_" + job.kind + "_begin", rd_ts_emitted, rd_ts_budget);
+				}
+				_render_viewport_frames(aux_frames, 0.0);
+				has_captured_once = true;
+				job.image = _readback_viewport_image();
+				if (rd_ts_enabled) {
+					_rd_emit_timestamp("sim_capture_" + job.kind + "_end", rd_ts_emitted, rd_ts_budget);
+					_harvest_rd_timestamps(gpu_timestamps);
+				}
+				job.gpu_readback_usec = os ? (os->get_ticks_usec() - job.gpu_t0_usec) : 0;
+
+				if (job.image.is_null() || job.image->is_empty()) {
+					cap_ok = false;
+					cap_err = job.kind + " pass readback returned empty image.";
+					break;
+				}
+			}
+			// Guard destructor restores EVERY material, environment, and viewport AA setting here once.
+		}
+	}
+
+	// Restore camera overrides cleanly before parallel CPU encoding.
 	if (cam_xf_overridden && active_cam) {
 		active_cam->set_global_transform(saved_cam_xf);
 	}
@@ -1898,12 +2183,188 @@ AuthoringOpResult SimCaptureService::_cmd_step_and_capture(const Dictionary &p_a
 		return AuthoringOpResult::failure("CAPTURE_FAILED", "sim.step_and_capture", cap_err);
 	}
 
+	// Phase C: Parallel fast lossless PNG encode + scanline stats via WorkerThreadPool.
+	uint64_t parallel_encode_t0 = os ? os->get_ticks_usec() : 0;
+	CaptureJob *jobs_ptr = jobs.ptrw();
+	if (jobs.size() > 1 && WorkerThreadPool::get_singleton()) {
+		WorkerThreadPool::GroupID gid = WorkerThreadPool::get_singleton()->add_native_group_task(
+				&_process_capture_job_worker,
+				jobs_ptr,
+				jobs.size(),
+				jobs.size(),
+				true,
+				"SimCaptureParallelEncode");
+		WorkerThreadPool::get_singleton()->wait_for_group_task_completion(gid);
+	} else {
+		for (int i = 0; i < jobs.size(); i++) {
+			_process_capture_job_worker(jobs_ptr, (uint32_t)i);
+		}
+	}
+	uint64_t parallel_encode_wall_usec = os ? (os->get_ticks_usec() - parallel_encode_t0) : 0;
+
+	// Assemble capture dictionaries, legends, artifacts, sub-pass timings, and Chrome Trace spans.
+	Dictionary captures_dict;
+	Dictionary legend_dict;
+	Dictionary pass_usec_dict;
+	Vector<AuthoringArtifact> artifacts;
+
+	uint64_t rgb_usec = 0, rgb_gpu_readback_usec = 0, rgb_encode_usec = 0, rgb_stats_usec = 0;
+	uint64_t depth_usec = 0, depth_gpu_readback_usec = 0, depth_encode_usec = 0, depth_stats_usec = 0;
+	uint64_t normal_usec = 0, normal_gpu_readback_usec = 0, normal_encode_usec = 0, normal_stats_usec = 0;
+	uint64_t node_id_mask_usec = 0, node_id_mask_gpu_readback_usec = 0, node_id_mask_encode_usec = 0, node_id_mask_stats_usec = 0;
+
+	for (int i = 0; i < jobs.size(); i++) {
+		const CaptureJob &job = jobs[i];
+		if (!job.ok) {
+			return AuthoringOpResult::failure("CAPTURE_FAILED", "sim.step_and_capture", job.error_msg);
+		}
+
+		Dictionary info;
+		info["path"] = job.out_path;
+		info["width"] = job.width;
+		info["height"] = job.height;
+
+		if (job.kind == "rgb") {
+			info["non_black_pixels"] = job.non_black_pixels;
+			info["mean_luma"] = job.mean_luma;
+		} else if (job.kind == "depth") {
+			info["near"] = job.depth_near;
+			info["far"] = job.depth_far;
+			info["min_depth"] = job.min_depth;
+			info["max_depth"] = job.max_depth;
+			info["geometry_pixels"] = job.geometry_pixels;
+			info["has_3d_camera"] = job.has_3d_camera;
+			info["background"] = "white (1.0 = far)";
+		} else if (job.kind == "normal") {
+			info["space"] = "view_space";
+			info["encoding"] = "NORMAL * 0.5 + 0.5";
+			info["has_3d_camera"] = job.has_3d_camera;
+			info["background"] = "black";
+		} else if (job.kind == "node_id_mask") {
+			int visible_node_count = 0;
+			for (int e_idx = 0; e_idx < job.mask_entries.size(); e_idx++) {
+				const MaskEntry &e = job.mask_entries[e_idx];
+				Dictionary item;
+				Array rgb;
+				rgb.push_back((int)e.r);
+				rgb.push_back((int)e.g);
+				rgb.push_back((int)e.b);
+				item["rgb"] = rgb;
+				item["hex"] = vformat("#%02x%02x%02x", (int)e.r, (int)e.g, (int)e.b);
+				item["path"] = e.path;
+				item["class"] = e.class_name;
+				item["domain"] = e.domain;
+				item["pixel_count"] = e.pixel_count;
+				Array bbox;
+				if (e.pixel_count > 0) {
+					visible_node_count++;
+					bbox.push_back(e.min_x);
+					bbox.push_back(e.min_y);
+					bbox.push_back(e.max_x - e.min_x + 1);
+					bbox.push_back(e.max_y - e.min_y + 1);
+				} else {
+					bbox.push_back(0);
+					bbox.push_back(0);
+					bbox.push_back(0);
+					bbox.push_back(0);
+				}
+				item["bbox"] = bbox;
+				legend_dict[itos(e.id)] = item;
+			}
+			info["assigned_nodes"] = job.mask_entries.size();
+			info["visible_nodes"] = visible_node_count;
+			info["background_pixels"] = job.background_pixels;
+			info["unmatched_pixels"] = job.unmatched_pixels;
+			info["legend"] = legend_dict;
+		}
+
+		uint64_t pass_total = job.gpu_readback_usec + job.encode_usec + job.stats_usec;
+		if (job.kind == "rgb") {
+			rgb_gpu_readback_usec += job.gpu_readback_usec;
+			rgb_encode_usec += job.encode_usec;
+			rgb_stats_usec += job.stats_usec;
+			rgb_usec += pass_total;
+		} else if (job.kind == "depth") {
+			depth_gpu_readback_usec += job.gpu_readback_usec;
+			depth_encode_usec += job.encode_usec;
+			depth_stats_usec += job.stats_usec;
+			depth_usec += pass_total;
+		} else if (job.kind == "normal") {
+			normal_gpu_readback_usec += job.gpu_readback_usec;
+			normal_encode_usec += job.encode_usec;
+			normal_stats_usec += job.stats_usec;
+			normal_usec += pass_total;
+		} else if (job.kind == "node_id_mask") {
+			node_id_mask_gpu_readback_usec += job.gpu_readback_usec;
+			node_id_mask_encode_usec += job.encode_usec;
+			node_id_mask_stats_usec += job.stats_usec;
+			node_id_mask_usec += pass_total;
+		}
+		pass_usec_dict[job.kind] = (int64_t)pass_total;
+
+		// Emit Chrome Trace spans for GPU readback (tid=0) and parallel CPU encode/stats (tid=1+i).
+		Dictionary pass_args;
+		pass_args["kind"] = job.kind;
+		pass_args["width"] = job.width;
+		pass_args["height"] = job.height;
+		_record_trace_span("sim.capture." + job.kind + ".gpu_readback", "sim.capture", job.gpu_t0_usec, job.gpu_readback_usec, pass_args, 0);
+		_record_trace_span("sim.capture." + job.kind + ".encode", "sim.capture.encode", job.encode_t0_usec, job.encode_usec, pass_args, (int64_t)(1 + i));
+		_record_trace_span("sim.capture." + job.kind + ".stats", "sim.capture.stats", job.stats_t0_usec, job.stats_usec, pass_args, (int64_t)(1 + i));
+
+		captures_dict[job.kind] = info;
+		AuthoringArtifact art;
+		art.kind = job.kind;
+		art.path = job.out_path;
+		artifacts.push_back(art);
+	}
+
+	uint64_t capture_passes_usec = os ? (os->get_ticks_usec() - capture_passes_t0) : 0;
+	uint64_t total_usec = os ? (os->get_ticks_usec() - total_t0) : 0;
+	double usec_per_tick = (ticks > 0) ? (double(physics_usec) / double(ticks)) : 0.0;
+
+	last_capture_total_usec = capture_passes_usec;
+	last_pass_usec = pass_usec_dict;
+
+	{
+		Dictionary total_args;
+		total_args["scene_path"] = current_scene_path;
+		total_args["ticks"] = ticks;
+		total_args["capture_count"] = jobs.size();
+		_record_trace_span("sim.step_and_capture", "sim", total_t0, total_usec, total_args, 0);
+	}
+
+	Dictionary timing_usec;
+	timing_usec["physics_usec"] = (int64_t)physics_usec;
+	timing_usec["total_usec"] = (int64_t)total_usec;
+	timing_usec["usec_per_tick"] = usec_per_tick;
+	timing_usec["parallel_encode_wall_usec"] = (int64_t)parallel_encode_wall_usec;
+	timing_usec["rgb_usec"] = (int64_t)rgb_usec;
+	timing_usec["rgb_gpu_readback_usec"] = (int64_t)rgb_gpu_readback_usec;
+	timing_usec["rgb_encode_usec"] = (int64_t)rgb_encode_usec;
+	timing_usec["rgb_stats_usec"] = (int64_t)rgb_stats_usec;
+	timing_usec["depth_usec"] = (int64_t)depth_usec;
+	timing_usec["depth_gpu_readback_usec"] = (int64_t)depth_gpu_readback_usec;
+	timing_usec["depth_encode_usec"] = (int64_t)depth_encode_usec;
+	timing_usec["depth_stats_usec"] = (int64_t)depth_stats_usec;
+	timing_usec["normal_usec"] = (int64_t)normal_usec;
+	timing_usec["normal_gpu_readback_usec"] = (int64_t)normal_gpu_readback_usec;
+	timing_usec["normal_encode_usec"] = (int64_t)normal_encode_usec;
+	timing_usec["normal_stats_usec"] = (int64_t)normal_stats_usec;
+	timing_usec["node_id_mask_usec"] = (int64_t)node_id_mask_usec;
+	timing_usec["node_id_mask_gpu_readback_usec"] = (int64_t)node_id_mask_gpu_readback_usec;
+	timing_usec["node_id_mask_encode_usec"] = (int64_t)node_id_mask_encode_usec;
+	timing_usec["node_id_mask_stats_usec"] = (int64_t)node_id_mask_stats_usec;
+	if (!gpu_timestamps.is_empty()) {
+		timing_usec["gpu_timestamps"] = gpu_timestamps;
+	}
+
 	Dictionary res_dict;
 	res_dict["scene_path"] = current_scene_path;
 	res_dict["ticks_executed"] = ticks;
 	res_dict["total_ticks"] = total_ticks;
 	res_dict["sim_time"] = sim_time;
 	res_dict["elapsed_ms"] = step_elapsed_ms;
+	res_dict["timing_usec"] = timing_usec;
 	res_dict["output_dir"] = out_dir;
 	res_dict["prefix"] = prefix;
 	res_dict["captures"] = captures_dict;

@@ -47,21 +47,58 @@ static bool copy_file_bytes(const String &p_src_res_or_abs, const String &p_dst_
 		r_err = vformat("Cannot read '%s' (err=%d).", p_src_res_or_abs, int(err));
 		return false;
 	}
-	uint64_t len = fr->get_length();
-	Vector<uint8_t> bytes;
-	bytes.resize(len);
-	if (len > 0) {
-		fr->get_buffer(bytes.ptrw(), len);
-	}
-	fr.unref();
 
 	Ref<FileAccess> fw = FileAccess::open(p_dst_res_or_abs, FileAccess::WRITE, &err);
 	if (err != OK || fw.is_null()) {
 		r_err = vformat("Cannot write '%s' (err=%d).", p_dst_res_or_abs, int(err));
 		return false;
 	}
-	if (len > 0) {
-		fw->store_buffer(bytes.ptr(), len);
+
+	uint8_t buf[65536];
+	while (true) {
+		uint64_t got = fr->get_buffer(buf, sizeof(buf));
+		if (got == 0) {
+			break;
+		}
+		if (!fw->store_buffer(buf, got)) {
+			fw->close();
+			fr->close();
+			r_err = vformat("Failed writing '%s'.", p_dst_res_or_abs);
+			return false;
+		}
+		if (got < sizeof(buf)) {
+			break;
+		}
+	}
+	fw->close();
+	fr->close();
+	return true;
+}
+
+static bool should_track_res_file(const String &p_res_path) {
+	if (!p_res_path.begins_with("res://") || p_res_path == "res://") {
+		return false;
+	}
+	String rel = p_res_path.trim_prefix("res://");
+	if (rel.is_empty()) {
+		return false;
+	}
+	String ext = p_res_path.get_extension().to_lower();
+	if (ext == "import" || ext == "uid") {
+		return false;
+	}
+	Vector<String> parts = rel.split("/");
+	String cur_dir = "res://";
+	for (int i = 0; i < parts.size(); i++) {
+		if (parts[i].is_empty() || parts[i].begins_with(".")) {
+			return false;
+		}
+		if (i < parts.size() - 1) {
+			cur_dir = (cur_dir == "res://") ? ("res://" + parts[i]) : cur_dir.path_join(parts[i]);
+			if (EditorFileSystem::_should_skip_directory(cur_dir)) {
+				return false;
+			}
+		}
 	}
 	return true;
 }
@@ -330,7 +367,7 @@ static void collect_project_setting_referenced_paths(HashSet<String> &r_refs) {
 	}
 }
 
-static Vector<String> update_project_settings_after_move(const HashMap<String, String> &p_file_renames) {
+static Vector<String> update_project_settings_after_move(const HashMap<String, String> &p_file_renames, AuthoringTransaction *p_txn) {
 	Vector<String> updated;
 	ProjectSettings *ps = ProjectSettings::get_singleton();
 	if (!ps || p_file_renames.is_empty()) {
@@ -362,6 +399,9 @@ static Vector<String> update_project_settings_after_move(const HashMap<String, S
 		if (v.get_type() == Variant::STRING) {
 			String new_val;
 			if (remap_value(String(v), new_val)) {
+				if (p_txn && p_txn->is_active()) {
+					p_txn->record_project_setting_key(p_key);
+				}
 				ps->set_setting(p_key, new_val);
 				updated.push_back(p_key);
 			}
@@ -403,6 +443,9 @@ static Vector<String> update_project_settings_after_move(const HashMap<String, S
 			}
 		}
 		if (changed) {
+			if (p_txn && p_txn->is_active()) {
+				p_txn->record_project_setting_key("internationalization/locale/translations");
+			}
 			ps->set_setting("internationalization/locale/translations", trs);
 			updated.push_back("internationalization/locale/translations");
 		}
@@ -436,6 +479,9 @@ static Vector<String> update_project_settings_after_move(const HashMap<String, S
 			new_remaps[new_k] = vals;
 		}
 		if (changed) {
+			if (p_txn && p_txn->is_active()) {
+				p_txn->record_project_setting_key("internationalization/locale/translation_remaps");
+			}
 			ps->set_setting("internationalization/locale/translation_remaps", new_remaps);
 			updated.push_back("internationalization/locale/translation_remaps");
 		}
@@ -572,6 +618,261 @@ static bool remove_directory_recursive_bottom_up(const String &p_dir_abs) {
 }
 
 } // namespace
+
+FileSystemService *FileSystemService::singleton = nullptr;
+
+FileSystemService::FileSystemService() {
+	singleton = this;
+}
+
+FileSystemService::~FileSystemService() {
+	dep_cache.clear();
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}
+
+void FileSystemService::shutdown() {
+	dep_cache.clear();
+	if (singleton == this) {
+		singleton = nullptr;
+	}
+}
+
+String FileSystemService::_canonicalize_cache_res_path(const String &p_path) const {
+	if (p_path.is_empty()) {
+		return String();
+	}
+	String clean = p_path.replace_char('\\', '/');
+	String res;
+	if (clean.begins_with("res://")) {
+		String rel = clean.trim_prefix("res://").simplify_path();
+		while (rel.begins_with("/")) {
+			rel = rel.substr(1);
+		}
+		res = "res://" + rel;
+	} else {
+		String root = dep_cache.cached_root;
+		if (root.is_empty() && ProjectSettings::get_singleton()) {
+			root = ProjectSettings::get_singleton()->get_resource_path().replace_char('\\', '/').simplify_path();
+		}
+		if (!root.is_empty()) {
+			String abs = clean.simplify_path();
+			String root_slash = root.ends_with("/") ? root : (root + "/");
+			if (abs.to_lower().begins_with(root_slash.to_lower())) {
+				res = "res://" + abs.substr(root_slash.length());
+			}
+		}
+		if (res.is_empty() && ProjectSettings::get_singleton()) {
+			String localized = ProjectSettings::get_singleton()->localize_path(clean);
+			if (localized.begins_with("res://")) {
+				res = localized;
+			}
+		}
+	}
+	if (res.is_empty() || !res.begins_with("res://") || res == "res://") {
+		return String();
+	}
+	// Strip .import / .uid sidecar extensions so mutating a sidecar dirties its base asset.
+	if (res.ends_with(".import")) {
+		res = res.substr(0, res.length() - 7);
+	} else if (res.ends_with(".uid")) {
+		res = res.substr(0, res.length() - 4);
+	}
+	// Ignore hidden / .godot internal paths (e.g. .godot/uid_cache.bin, .godot/.txn_undo/*).
+	String rel = res.trim_prefix("res://");
+	if (rel.is_empty() || rel.begins_with(".") || rel.contains("/.")) {
+		return String();
+	}
+	return res;
+}
+
+void FileSystemService::notify_path_mutated(const String &p_path) {
+	if (!singleton || !singleton->dep_cache.initialized || p_path.is_empty()) {
+		return;
+	}
+	String res = singleton->_canonicalize_cache_res_path(p_path);
+	if (!res.is_empty()) {
+		singleton->dep_cache.dirty_paths.insert(res);
+	}
+}
+
+void FileSystemService::notify_all_dirty() {
+	if (!singleton || !singleton->dep_cache.initialized) {
+		return;
+	}
+	singleton->dep_cache.all_dirty = true;
+}
+
+void FileSystemService::_remove_file_from_cache(const String &p_res_path) {
+	if (!dep_cache.file_mtime.has(p_res_path)) {
+		return;
+	}
+	dep_cache.file_mtime.erase(p_res_path);
+	dep_cache.file_resource_type.erase(p_res_path);
+
+	if (Vector<String> *old_deps = dep_cache.forward_deps.getptr(p_res_path)) {
+		for (const String &dep : *old_deps) {
+			if (HashSet<String> *owners = dep_cache.reverse_owners.getptr(dep)) {
+				owners->erase(p_res_path);
+				if (owners->is_empty()) {
+					dep_cache.reverse_owners.erase(dep);
+				}
+			}
+		}
+		dep_cache.forward_deps.erase(p_res_path);
+	}
+
+	String fname = p_res_path.get_file();
+	if (!fname.is_empty()) {
+		if (Vector<String> *bucket = dep_cache.basename_index.getptr(fname)) {
+			bucket->erase(p_res_path);
+			if (bucket->is_empty()) {
+				dep_cache.basename_index.erase(fname);
+			}
+		}
+	}
+
+	dep_cache.sorted_files_dirty = true;
+}
+
+void FileSystemService::_update_file_in_cache(const String &p_res_path, uint64_t p_mtime) {
+	if (!should_track_res_file(p_res_path)) {
+		_remove_file_from_cache(p_res_path);
+		return;
+	}
+
+	// Unlink previous outgoing edges before replacing forward_deps.
+	if (Vector<String> *old_deps = dep_cache.forward_deps.getptr(p_res_path)) {
+		for (const String &dep : *old_deps) {
+			if (HashSet<String> *owners = dep_cache.reverse_owners.getptr(dep)) {
+				owners->erase(p_res_path);
+				if (owners->is_empty()) {
+					dep_cache.reverse_owners.erase(dep);
+				}
+			}
+		}
+	}
+
+	const bool is_new = !dep_cache.file_mtime.has(p_res_path);
+	dep_cache.file_mtime[p_res_path] = p_mtime;
+	dep_cache.file_resource_type.erase(p_res_path);
+
+	if (is_new) {
+		String fname = p_res_path.get_file();
+		if (!fname.is_empty()) {
+			Vector<String> &bucket = dep_cache.basename_index[fname];
+			if (!bucket.has(p_res_path)) {
+				bucket.push_back(p_res_path);
+			}
+		}
+		dep_cache.sorted_files_dirty = true;
+	}
+
+	Vector<String> new_deps = get_file_dep_paths(p_res_path);
+	dep_cache.forward_deps[p_res_path] = new_deps;
+	for (const String &dep : new_deps) {
+		dep_cache.reverse_owners[dep].insert(p_res_path);
+	}
+}
+
+void FileSystemService::_sync_dep_cache(const AuthoringContext &p_ctx) {
+	String root = p_ctx.project_root;
+	if (root.is_empty() && ProjectSettings::get_singleton()) {
+		root = ProjectSettings::get_singleton()->get_resource_path();
+	}
+	root = root.replace_char('\\', '/').simplify_path();
+
+	// Cold cache or project root switch: full initial population.
+	if (!dep_cache.initialized || dep_cache.cached_root != root) {
+		dep_cache.clear();
+		dep_cache.cached_root = root;
+		dep_cache.initialized = true;
+
+		Vector<String> all_files;
+		collect_project_files_recursive("res://", all_files, nullptr, false);
+		for (const String &f : all_files) {
+			uint64_t mtime = FileAccess::get_modified_time(f);
+			_update_file_in_cache(f, mtime);
+		}
+		dep_cache.sorted_files_cache = all_files;
+		dep_cache.sorted_files_dirty = false;
+		return;
+	}
+
+	// Incremental dirty path updates when no full structural rescan is pending.
+	if (!dep_cache.all_dirty && !dep_cache.dirty_paths.is_empty()) {
+		Vector<String> dirty_list;
+		dirty_list.resize(dep_cache.dirty_paths.size());
+		int idx = 0;
+		for (const String &p : dep_cache.dirty_paths) {
+			dirty_list.write[idx++] = p;
+		}
+		dep_cache.dirty_paths.clear();
+
+		for (int i = 0; i < dirty_list.size(); i++) {
+			const String &p = dirty_list[i];
+			String p_abs = ProjectSettings::get_singleton() ? ProjectSettings::get_singleton()->globalize_path(p) : p;
+			if (DirAccess::dir_exists_absolute(p_abs)) {
+				for (int j = i; j < dirty_list.size(); j++) {
+					dep_cache.dirty_paths.insert(dirty_list[j]);
+				}
+				dep_cache.all_dirty = true;
+				break;
+			}
+			if (FileAccess::exists(p) && should_track_res_file(p)) {
+				uint64_t mtime = FileAccess::get_modified_time(p);
+				_update_file_in_cache(p, mtime);
+			} else {
+				_remove_file_from_cache(p);
+			}
+		}
+	}
+
+	// Structural refresh: refresh directory listing, drop deleted files, and re-parse ONLY new/dirty/mtime-changed files.
+	if (dep_cache.all_dirty) {
+		Vector<String> current_files;
+		collect_project_files_recursive("res://", current_files, nullptr, false);
+
+		HashSet<String> current_set;
+		for (const String &f : current_files) {
+			current_set.insert(f);
+		}
+
+		Vector<String> to_remove;
+		for (const KeyValue<String, uint64_t> &E : dep_cache.file_mtime) {
+			if (!current_set.has(E.key)) {
+				to_remove.push_back(E.key);
+			}
+		}
+		for (const String &rem : to_remove) {
+			_remove_file_from_cache(rem);
+		}
+
+		for (const String &f : current_files) {
+			uint64_t mtime = FileAccess::get_modified_time(f);
+			const uint64_t *old_mtime = dep_cache.file_mtime.getptr(f);
+			if (!old_mtime || *old_mtime != mtime || dep_cache.dirty_paths.has(f)) {
+				_update_file_in_cache(f, mtime);
+			}
+		}
+
+		dep_cache.dirty_paths.clear();
+		dep_cache.all_dirty = false;
+		dep_cache.sorted_files_cache = current_files;
+		dep_cache.sorted_files_dirty = false;
+	}
+}
+
+String FileSystemService::_get_cached_resource_type(const String &p_res_path) {
+	const String *cached = dep_cache.file_resource_type.getptr(p_res_path);
+	if (cached) {
+		return *cached;
+	}
+	String rtype = ResourceLoader::get_resource_type(p_res_path);
+	dep_cache.file_resource_type[p_res_path] = rtype;
+	return rtype;
+}
 
 Vector<AuthoringCommandSpec> FileSystemService::get_command_specs() const {
 	using namespace AuthoringSchema;
@@ -804,17 +1105,14 @@ AuthoringOpResult FileSystemService::_do_move(const String &p_from_raw, const St
 		}
 	}
 
-	// Scan ALL project files BEFORE move to discover every referencing owner.
-	Vector<String> all_project_files;
-	collect_project_files_recursive("res://", all_project_files, nullptr, false);
+	// Query incremental reverse-dependency graph BEFORE move to discover every referencing owner.
+	_sync_dep_cache(p_ctx);
 
 	HashSet<String> file_owners;
-	for (const String &proj_file : all_project_files) {
-		Vector<String> deps = get_file_dep_paths(proj_file);
-		for (const String &dep : deps) {
-			if (old_files_set.has(dep)) {
-				file_owners.insert(proj_file);
-				break;
+	for (const String &old_f : old_files_set) {
+		if (const HashSet<String> *owners = dep_cache.reverse_owners.getptr(old_f)) {
+			for (const String &owner : *owners) {
+				file_owners.insert(owner);
 			}
 		}
 	}
@@ -823,7 +1121,6 @@ AuthoringOpResult FileSystemService::_do_move(const String &p_from_raw, const St
 	if (p_ctx.session && p_ctx.session->transaction().is_active()) {
 		AuthoringTransaction &txn = p_ctx.session->transaction();
 		txn.snapshot_uid_cache();
-		txn.snapshot_project_settings();
 		AssetService::record_dir_chain_creation(txn, to_abs.get_base_dir());
 		if (is_dir) {
 			AssetService::record_dir_chain_creation(txn, to_abs);
@@ -909,9 +1206,6 @@ AuthoringOpResult FileSystemService::_do_move(const String &p_from_raw, const St
 			preserved_uids_json[new_f] = ruid->id_to_text(uid);
 		}
 	}
-	if (ruid) {
-		ruid->save_to_cache();
-	}
 
 	// Update ResourceCache paths for any loaded resources (rescued from FileSystemDock::_update_resource_paths_after_move).
 	{
@@ -979,7 +1273,8 @@ AuthoringOpResult FileSystemService::_do_move(const String &p_from_raw, const St
 	}
 
 	// Update project.godot settings (run/main_scene, [autoload], icon, FILE settings, translations).
-	Vector<String> updated_settings_vec = update_project_settings_after_move(file_renames);
+	AuthoringTransaction *txn_ptr = (p_ctx.session && p_ctx.session->transaction().is_active()) ? &p_ctx.session->transaction() : nullptr;
+	Vector<String> updated_settings_vec = update_project_settings_after_move(file_renames, txn_ptr);
 	Array updated_settings;
 	for (const String &sk : updated_settings_vec) {
 		updated_settings.push_back(sk);
@@ -988,6 +1283,16 @@ AuthoringOpResult FileSystemService::_do_move(const String &p_from_raw, const St
 	// Final UID cache persist.
 	if (ruid) {
 		ruid->save_to_cache();
+	}
+
+	// Mark moved files and rewritten owners dirty in the incremental dependency graph cache.
+	for (const KeyValue<String, String> &kv : file_renames) {
+		notify_path_mutated(kv.key);
+		notify_path_mutated(kv.value);
+	}
+	for (const String &owner : file_owners) {
+		String owner_target = file_renames.has(owner) ? file_renames[owner] : owner;
+		notify_path_mutated(owner_target);
 	}
 
 	Dictionary moved_files_json;
@@ -1096,18 +1401,31 @@ AuthoringOpResult FileSystemService::_cmd_remove(const Dictionary &p_args, Autho
 		}
 	}
 
-	// Dependency check: find all external referencing owners and project.godot settings.
-	Vector<String> all_project_files;
-	collect_project_files_recursive("res://", all_project_files, nullptr, false);
+	// Dependency check: query incremental reverse-dependency graph for external referencing owners.
+	_sync_dep_cache(p_ctx);
 
 	Array referencing_owners;
 	HashSet<String> seen_owner_pairs;
-	for (const String &proj_file : all_project_files) {
-		if (remove_files.has(proj_file)) {
-			continue; // Deleting both owner and dependency together is safe.
+	Vector<String> candidate_owners;
+	HashSet<String> candidate_owners_set;
+	for (const String &dep : remove_files_ordered) {
+		if (const HashSet<String> *owners = dep_cache.reverse_owners.getptr(dep)) {
+			for (const String &owner : *owners) {
+				if (!remove_files.has(owner) && !candidate_owners_set.has(owner)) {
+					candidate_owners_set.insert(owner);
+					candidate_owners.push_back(owner);
+				}
+			}
 		}
-		Vector<String> deps = get_file_dep_paths(proj_file);
-		for (const String &dep : deps) {
+	}
+	candidate_owners.sort();
+
+	for (const String &proj_file : candidate_owners) {
+		const Vector<String> *deps = dep_cache.forward_deps.getptr(proj_file);
+		if (!deps) {
+			continue;
+		}
+		for (const String &dep : *deps) {
 			if (remove_files.has(dep)) {
 				String pair_key = proj_file + "->" + dep;
 				if (!seen_owner_pairs.has(pair_key)) {
@@ -1115,7 +1433,7 @@ AuthoringOpResult FileSystemService::_cmd_remove(const Dictionary &p_args, Autho
 					Dictionary o;
 					o["owner"] = proj_file;
 					o["dependency"] = dep;
-					o["owner_type"] = ResourceLoader::get_resource_type(proj_file);
+					o["owner_type"] = _get_cached_resource_type(proj_file);
 					referencing_owners.push_back(o);
 				}
 			}
@@ -1242,6 +1560,13 @@ AuthoringOpResult FileSystemService::_cmd_remove(const Dictionary &p_args, Autho
 		} else {
 			EditorFileSystem::get_singleton()->update_files(remove_files_ordered);
 		}
+	}
+
+	for (const String &f : remove_files_ordered) {
+		notify_path_mutated(f);
+	}
+	if (!remove_dirs_ordered.is_empty()) {
+		notify_all_dirty();
 	}
 
 	Dictionary res;
@@ -1425,6 +1750,10 @@ AuthoringOpResult FileSystemService::_cmd_duplicate(const Dictionary &p_args, Au
 		ruid->save_to_cache();
 	}
 
+	for (const KeyValue<String, String> &kv : copy_map) {
+		notify_path_mutated(kv.value);
+	}
+
 	Dictionary res;
 	res["from"] = from;
 	res["to"] = to;
@@ -1465,21 +1794,25 @@ AuthoringOpResult FileSystemService::_cmd_owners(const Dictionary &p_args, Autho
 	HashSet<String> target_set;
 	target_set.insert(res_path);
 
-	Vector<String> all_files;
-	collect_project_files_recursive("res://", all_files, nullptr, false);
+	_sync_dep_cache(p_ctx);
+
+	Vector<String> owner_paths;
+	if (const HashSet<String> *owner_set = dep_cache.reverse_owners.getptr(res_path)) {
+		owner_paths.reserve(owner_set->size());
+		for (const String &proj_file : *owner_set) {
+			if (proj_file != res_path) {
+				owner_paths.push_back(proj_file);
+			}
+		}
+		owner_paths.sort();
+	}
 
 	Array owners;
-	for (const String &proj_file : all_files) {
-		if (proj_file == res_path) {
-			continue;
-		}
-		Vector<String> deps = get_file_dep_paths(proj_file);
-		if (deps.has(res_path)) {
-			Dictionary o;
-			o["path"] = proj_file;
-			o["type"] = ResourceLoader::get_resource_type(proj_file);
-			owners.push_back(o);
-		}
+	for (const String &proj_file : owner_paths) {
+		Dictionary o;
+		o["path"] = proj_file;
+		o["type"] = _get_cached_resource_type(proj_file);
+		owners.push_back(o);
 	}
 
 	Vector<String> setting_owners_vec;
@@ -1502,12 +1835,13 @@ AuthoringOpResult FileSystemService::_cmd_fix_deps(const Dictionary &p_args, Aut
 
 	const bool dry_run = (p_args.has("dry_run") ? bool(p_args["dry_run"]) : false) || p_ctx.dry_run;
 
-	Vector<String> all_files;
-	collect_project_files_recursive("res://", all_files, nullptr, false);
+	_sync_dep_cache(p_ctx);
+	const Vector<String> &all_files = dep_cache.get_sorted_files();
 
 	Vector<String> targets;
 	String single_raw = p_args.get("path", "");
-	if (!single_raw.is_empty()) {
+	const bool is_single_target = !single_raw.is_empty();
+	if (is_single_target) {
 		String single = AssetService::canonicalize_res_path(single_raw, p_ctx);
 		if (!FileAccess::exists(single)) {
 			return AuthoringOpResult::failure("FILE_NOT_FOUND", single, vformat("File not found: '%s'.", single));
@@ -1525,6 +1859,23 @@ AuthoringOpResult FileSystemService::_cmd_fix_deps(const Dictionary &p_args, Aut
 	int total_fixed = 0;
 
 	for (const String &file : targets) {
+		if (!is_single_target) {
+			const Vector<String> *cached_deps = dep_cache.forward_deps.getptr(file);
+			if (!cached_deps || cached_deps->is_empty()) {
+				continue;
+			}
+			bool has_potential_issue = false;
+			for (const String &dep : *cached_deps) {
+				if (!dep.begins_with("res://") || !FileAccess::exists(dep)) {
+					has_potential_issue = true;
+					break;
+				}
+			}
+			if (!has_potential_issue) {
+				continue;
+			}
+		}
+
 		List<String> raw_deps;
 		ResourceLoader::get_dependencies(file, &raw_deps, true);
 		if (raw_deps.is_empty()) {
@@ -1569,7 +1920,13 @@ AuthoringOpResult FileSystemService::_cmd_fix_deps(const Dictionary &p_args, Aut
 				continue;
 			}
 
-			String best = find_best_basename_match(broken_path, all_files);
+			String best;
+			String target_file = broken_path.get_file();
+			if (const Vector<String> *bucket = dep_cache.basename_index.getptr(target_file)) {
+				Vector<String> sorted_bucket = *bucket;
+				sorted_bucket.sort();
+				best = find_best_basename_match(broken_path, sorted_bucket);
+			}
 			if (!best.is_empty()) {
 				remaps[broken_path] = best;
 			} else {
@@ -1596,6 +1953,7 @@ AuthoringOpResult FileSystemService::_cmd_fix_deps(const Dictionary &p_args, Aut
 				if (p_ctx.session) {
 					p_ctx.session->invalidate_scene_cache(file);
 				}
+				notify_path_mutated(file);
 			}
 
 			Dictionary remap_json;
@@ -1629,21 +1987,12 @@ AuthoringOpResult FileSystemService::_cmd_orphans(const Dictionary &p_args, Auth
 	const String dir = AssetService::canonicalize_res_path(raw_dir.is_empty() ? String("res://") : raw_dir, p_ctx);
 	const bool exclude_roots = p_args.has("exclude_root_scenes") ? bool(p_args["exclude_root_scenes"]) : true;
 
-	Vector<String> all_files;
-	collect_project_files_recursive("res://", all_files, nullptr, false);
+	_sync_dep_cache(p_ctx);
+	const Vector<String> &all_files = dep_cache.get_sorted_files();
 
 	HashSet<String> referenced;
 	if (exclude_roots) {
 		collect_project_setting_referenced_paths(referenced);
-	}
-
-	HashMap<String, int> deps_counts;
-	for (const String &f : all_files) {
-		Vector<String> deps = get_file_dep_paths(f);
-		deps_counts[f] = deps.size();
-		for (const String &d : deps) {
-			referenced.insert(d);
-		}
 	}
 
 	String dir_prefix = dir == "res://" ? "res://" : (dir.ends_with("/") ? dir : (dir + "/"));
@@ -1656,11 +2005,13 @@ AuthoringOpResult FileSystemService::_cmd_orphans(const Dictionary &p_args, Auth
 		if (fname == "project.godot" || fname == "export_presets.cfg" || fname == "override.cfg" || fname == ".gdignore") {
 			continue;
 		}
-		if (!referenced.has(f)) {
+		const bool has_file_owners = dep_cache.reverse_owners.has(f);
+		if (!has_file_owners && !referenced.has(f)) {
+			const Vector<String> *fdeps = dep_cache.forward_deps.getptr(f);
 			Dictionary o;
 			o["path"] = f;
-			o["type"] = ResourceLoader::get_resource_type(f);
-			o["deps_count"] = deps_counts.has(f) ? deps_counts[f] : 0;
+			o["type"] = _get_cached_resource_type(f);
+			o["deps_count"] = fdeps ? fdeps->size() : 0;
 			orphans.push_back(o);
 		}
 	}

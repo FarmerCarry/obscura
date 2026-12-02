@@ -17,9 +17,14 @@
 #include "core/io/resource_uid.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/version.h"
 #include "servers/rendering/rendering_server.h"
+
+#include <charconv>
+#include <cmath>
+#include <cstdio>
 
 static bool is_json_integer(const Variant &p_val, int64_t &r_out) {
 	if (p_val.get_type() == Variant::INT) {
@@ -89,11 +94,529 @@ static bool extract_int_array(const Variant &p_val, int p_expected_len, Vector<i
 	return true;
 }
 
+namespace {
+
+template <size_t N>
+_FORCE_INLINE_ void append_json_lit(std::string &r_out, const char (&p_lit)[N]) {
+	r_out.append(p_lit, N - 1);
+}
+
+static void append_json_escaped_utf8(std::string &r_out, const char *p_data, size_t p_len) {
+	r_out.push_back('"');
+	size_t run_start = 0;
+	for (size_t i = 0; i < p_len; i++) {
+		const unsigned char c = static_cast<unsigned char>(p_data[i]);
+		if (c >= 0x20 && c != '"' && c != '\\') {
+			continue;
+		}
+		if (i > run_start) {
+			r_out.append(p_data + run_start, i - run_start);
+		}
+		switch (c) {
+			case '"':
+				append_json_lit(r_out, "\\\"");
+				break;
+			case '\\':
+				append_json_lit(r_out, "\\\\");
+				break;
+			case '\b':
+				append_json_lit(r_out, "\\b");
+				break;
+			case '\f':
+				append_json_lit(r_out, "\\f");
+				break;
+			case '\n':
+				append_json_lit(r_out, "\\n");
+				break;
+			case '\r':
+				append_json_lit(r_out, "\\r");
+				break;
+			case '\t':
+				append_json_lit(r_out, "\\t");
+				break;
+			default: {
+				static const char HEX[] = "0123456789abcdef";
+				char esc[6] = { '\\', 'u', '0', '0', HEX[(c >> 4) & 0xF], HEX[c & 0xF] };
+				r_out.append(esc, 6);
+			} break;
+		}
+		run_start = i + 1;
+	}
+	if (p_len > run_start) {
+		r_out.append(p_data + run_start, p_len - run_start);
+	}
+	r_out.push_back('"');
+}
+
+static void append_json_string(std::string &r_out, const String &p_str) {
+	if (p_str.is_empty()) {
+		append_json_lit(r_out, "\"\"");
+		return;
+	}
+	CharString utf8 = p_str.utf8();
+	append_json_escaped_utf8(r_out, utf8.get_data(), static_cast<size_t>(utf8.length()));
+}
+
+static void append_json_int(std::string &r_out, int64_t p_val) {
+	char buf[32];
+	auto res = std::to_chars(buf, buf + sizeof(buf), p_val);
+	r_out.append(buf, static_cast<size_t>(res.ptr - buf));
+}
+
+static void append_json_double(std::string &r_out, double p_val) {
+	if (!std::isfinite(p_val)) {
+		append_json_lit(r_out, "null");
+		return;
+	}
+	if (p_val == 0.0) {
+		p_val = 0.0;
+	}
+	char buf[64];
+#if defined(_MSC_VER) || (defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L)
+	auto res = std::to_chars(buf, buf + sizeof(buf), p_val);
+	if (res.ec == std::errc()) {
+		r_out.append(buf, static_cast<size_t>(res.ptr - buf));
+		return;
+	}
+#endif
+	int n = std::snprintf(buf, sizeof(buf), "%.17g", p_val);
+	if (n > 0) {
+		r_out.append(buf, static_cast<size_t>(n));
+	} else {
+		append_json_lit(r_out, "null");
+	}
+}
+
+static void append_json_float(std::string &r_out, float p_val) {
+	if (!std::isfinite(p_val)) {
+		append_json_lit(r_out, "null");
+		return;
+	}
+	if (p_val == 0.0f) {
+		p_val = 0.0f;
+	}
+	char buf[64];
+#if defined(_MSC_VER) || (defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L)
+	auto res = std::to_chars(buf, buf + sizeof(buf), p_val);
+	if (res.ec == std::errc()) {
+		r_out.append(buf, static_cast<size_t>(res.ptr - buf));
+		return;
+	}
+#endif
+	int n = std::snprintf(buf, sizeof(buf), "%.9g", double(p_val));
+	if (n > 0) {
+		r_out.append(buf, static_cast<size_t>(n));
+	} else {
+		append_json_lit(r_out, "null");
+	}
+}
+
+_FORCE_INLINE_ void append_json_real(std::string &r_out, real_t p_val) {
+#ifdef REAL_T_IS_DOUBLE
+	append_json_double(r_out, p_val);
+#else
+	append_json_float(r_out, p_val);
+#endif
+}
+
+static void append_json_variant(std::string &r_out, const Variant &p_val, int p_depth = 0) {
+	if (p_depth > 128) {
+		append_json_lit(r_out, "null");
+		return;
+	}
+	switch (p_val.get_type()) {
+		case Variant::NIL: {
+			append_json_lit(r_out, "null");
+		} break;
+		case Variant::BOOL: {
+			if (bool(p_val)) {
+				append_json_lit(r_out, "true");
+			} else {
+				append_json_lit(r_out, "false");
+			}
+		} break;
+		case Variant::INT: {
+			append_json_int(r_out, int64_t(p_val));
+		} break;
+		case Variant::FLOAT: {
+			append_json_double(r_out, double(p_val));
+		} break;
+		case Variant::STRING: {
+			append_json_string(r_out, p_val.operator String());
+		} break;
+		case Variant::STRING_NAME: {
+			append_json_string(r_out, String(p_val.operator StringName()));
+		} break;
+		case Variant::NODE_PATH: {
+			append_json_string(r_out, String(p_val.operator NodePath()));
+		} break;
+		case Variant::VECTOR2: {
+			Vector2 v = p_val;
+			r_out.push_back('[');
+			append_json_real(r_out, v.x);
+			r_out.push_back(',');
+			append_json_real(r_out, v.y);
+			r_out.push_back(']');
+		} break;
+		case Variant::VECTOR2I: {
+			Vector2i v = p_val;
+			r_out.push_back('[');
+			append_json_int(r_out, v.x);
+			r_out.push_back(',');
+			append_json_int(r_out, v.y);
+			r_out.push_back(']');
+		} break;
+		case Variant::VECTOR3: {
+			Vector3 v = p_val;
+			r_out.push_back('[');
+			append_json_real(r_out, v.x);
+			r_out.push_back(',');
+			append_json_real(r_out, v.y);
+			r_out.push_back(',');
+			append_json_real(r_out, v.z);
+			r_out.push_back(']');
+		} break;
+		case Variant::VECTOR3I: {
+			Vector3i v = p_val;
+			r_out.push_back('[');
+			append_json_int(r_out, v.x);
+			r_out.push_back(',');
+			append_json_int(r_out, v.y);
+			r_out.push_back(',');
+			append_json_int(r_out, v.z);
+			r_out.push_back(']');
+		} break;
+		case Variant::VECTOR4: {
+			Vector4 v = p_val;
+			r_out.push_back('[');
+			append_json_real(r_out, v.x);
+			r_out.push_back(',');
+			append_json_real(r_out, v.y);
+			r_out.push_back(',');
+			append_json_real(r_out, v.z);
+			r_out.push_back(',');
+			append_json_real(r_out, v.w);
+			r_out.push_back(']');
+		} break;
+		case Variant::VECTOR4I: {
+			Vector4i v = p_val;
+			r_out.push_back('[');
+			append_json_int(r_out, v.x);
+			r_out.push_back(',');
+			append_json_int(r_out, v.y);
+			r_out.push_back(',');
+			append_json_int(r_out, v.z);
+			r_out.push_back(',');
+			append_json_int(r_out, v.w);
+			r_out.push_back(']');
+		} break;
+		case Variant::COLOR: {
+			Color c = p_val;
+			r_out.push_back('[');
+			append_json_float(r_out, c.r);
+			r_out.push_back(',');
+			append_json_float(r_out, c.g);
+			r_out.push_back(',');
+			append_json_float(r_out, c.b);
+			r_out.push_back(',');
+			append_json_float(r_out, c.a);
+			r_out.push_back(']');
+		} break;
+		case Variant::ARRAY: {
+			Array arr = p_val;
+			r_out.push_back('[');
+			const int n = arr.size();
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				append_json_variant(r_out, arr[i], p_depth + 1);
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::DICTIONARY: {
+			Dictionary dict = p_val;
+			r_out.push_back('{');
+			const Variant *k = dict.next(nullptr);
+			bool first = true;
+			while (k) {
+				if (!first) {
+					r_out.push_back(',');
+				}
+				first = false;
+				if (k->get_type() == Variant::STRING) {
+					append_json_string(r_out, k->operator String());
+				} else {
+					append_json_string(r_out, String(*k));
+				}
+				r_out.push_back(':');
+				const Variant *val_ptr = dict.getptr(*k);
+				if (val_ptr) {
+					append_json_variant(r_out, *val_ptr, p_depth + 1);
+				} else {
+					append_json_lit(r_out, "null");
+				}
+				k = dict.next(k);
+			}
+			r_out.push_back('}');
+		} break;
+		case Variant::PACKED_BYTE_ARRAY: {
+			PackedByteArray pba = p_val;
+			const uint8_t *ptr = pba.ptr();
+			const int n = pba.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				append_json_int(r_out, ptr[i]);
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_INT32_ARRAY: {
+			PackedInt32Array pia = p_val;
+			const int32_t *ptr = pia.ptr();
+			const int n = pia.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				append_json_int(r_out, ptr[i]);
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_INT64_ARRAY: {
+			PackedInt64Array pia = p_val;
+			const int64_t *ptr = pia.ptr();
+			const int n = pia.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				append_json_int(r_out, ptr[i]);
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_FLOAT32_ARRAY: {
+			PackedFloat32Array pfa = p_val;
+			const float *ptr = pfa.ptr();
+			const int n = pfa.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				append_json_float(r_out, ptr[i]);
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_FLOAT64_ARRAY: {
+			PackedFloat64Array pfa = p_val;
+			const double *ptr = pfa.ptr();
+			const int n = pfa.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				append_json_double(r_out, ptr[i]);
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_STRING_ARRAY: {
+			PackedStringArray psa = p_val;
+			const String *ptr = psa.ptr();
+			const int n = psa.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				append_json_string(r_out, ptr[i]);
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_VECTOR2_ARRAY: {
+			PackedVector2Array pva = p_val;
+			const Vector2 *ptr = pva.ptr();
+			const int n = pva.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				r_out.push_back('[');
+				append_json_real(r_out, ptr[i].x);
+				r_out.push_back(',');
+				append_json_real(r_out, ptr[i].y);
+				r_out.push_back(']');
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_VECTOR3_ARRAY: {
+			PackedVector3Array pva = p_val;
+			const Vector3 *ptr = pva.ptr();
+			const int n = pva.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				r_out.push_back('[');
+				append_json_real(r_out, ptr[i].x);
+				r_out.push_back(',');
+				append_json_real(r_out, ptr[i].y);
+				r_out.push_back(',');
+				append_json_real(r_out, ptr[i].z);
+				r_out.push_back(']');
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_COLOR_ARRAY: {
+			PackedColorArray pca = p_val;
+			const Color *ptr = pca.ptr();
+			const int n = pca.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				r_out.push_back('[');
+				append_json_float(r_out, ptr[i].r);
+				r_out.push_back(',');
+				append_json_float(r_out, ptr[i].g);
+				r_out.push_back(',');
+				append_json_float(r_out, ptr[i].b);
+				r_out.push_back(',');
+				append_json_float(r_out, ptr[i].a);
+				r_out.push_back(']');
+			}
+			r_out.push_back(']');
+		} break;
+		case Variant::PACKED_VECTOR4_ARRAY: {
+			PackedVector4Array pva = p_val;
+			const Vector4 *ptr = pva.ptr();
+			const int n = pva.size();
+			r_out.push_back('[');
+			for (int i = 0; i < n; i++) {
+				if (i > 0) {
+					r_out.push_back(',');
+				}
+				r_out.push_back('[');
+				append_json_real(r_out, ptr[i].x);
+				r_out.push_back(',');
+				append_json_real(r_out, ptr[i].y);
+				r_out.push_back(',');
+				append_json_real(r_out, ptr[i].z);
+				r_out.push_back(',');
+				append_json_real(r_out, ptr[i].w);
+				r_out.push_back(']');
+			}
+			r_out.push_back(']');
+		} break;
+		default: {
+			Variant compat = ProtocolSchema::to_json_compatible(p_val);
+			if (compat.get_type() == p_val.get_type()) {
+				append_json_string(r_out, String(compat));
+			} else {
+				append_json_variant(r_out, compat, p_depth + 1);
+			}
+		} break;
+	}
+}
+
+static void append_daemon_response_body(std::string &r_out, const DaemonResponse &p_resp) {
+	append_json_lit(r_out, "{\"id\":");
+	append_json_string(r_out, p_resp.id);
+	append_json_lit(r_out, ",\"ok\":");
+	if (p_resp.ok) {
+		append_json_lit(r_out, "true");
+	} else {
+		append_json_lit(r_out, "false");
+	}
+	append_json_lit(r_out, ",\"results\":");
+	append_json_variant(r_out, p_resp.results, 0);
+	append_json_lit(r_out, ",\"diagnostics\":[");
+	for (int i = 0; i < p_resp.diagnostics.size(); i++) {
+		if (i > 0) {
+			r_out.push_back(',');
+		}
+		const AuthoringDiagnostic &diag = p_resp.diagnostics[i];
+		append_json_lit(r_out, "{\"op_index\":");
+		append_json_int(r_out, diag.op_index);
+		append_json_lit(r_out, ",\"code\":");
+		append_json_string(r_out, diag.code);
+		append_json_lit(r_out, ",\"target\":");
+		append_json_string(r_out, diag.target);
+		append_json_lit(r_out, ",\"message\":");
+		append_json_string(r_out, diag.message);
+		if (!diag.expected_schema.is_empty()) {
+			append_json_lit(r_out, ",\"expected_schema\":");
+			append_json_variant(r_out, diag.expected_schema, 0);
+		}
+		r_out.push_back('}');
+	}
+	r_out.push_back(']');
+	if (!p_resp.artifacts.is_empty()) {
+		append_json_lit(r_out, ",\"artifacts\":[");
+		for (int i = 0; i < p_resp.artifacts.size(); i++) {
+			if (i > 0) {
+				r_out.push_back(',');
+			}
+			const AuthoringArtifact &art = p_resp.artifacts[i];
+			append_json_lit(r_out, "{\"kind\":");
+			append_json_string(r_out, art.kind);
+			append_json_lit(r_out, ",\"path\":");
+			append_json_string(r_out, art.path);
+			r_out.push_back('}');
+		}
+		r_out.push_back(']');
+	}
+	r_out.push_back('}');
+}
+
+struct ProtocolClassPropertyCacheState {
+	Mutex mutex;
+	HashMap<StringName, HashMap<String, PropertyInfo>> class_props;
+};
+
+static ProtocolClassPropertyCacheState &get_protocol_class_prop_cache() {
+	static ProtocolClassPropertyCacheState state;
+	return state;
+}
+
+static bool lookup_classdb_property_cached(const StringName &p_class_name, const String &p_prop_name, PropertyInfo &r_out) {
+	ProtocolClassPropertyCacheState &cache = get_protocol_class_prop_cache();
+	MutexLock lock(cache.mutex);
+	HashMap<String, PropertyInfo> *prop_map = cache.class_props.getptr(p_class_name);
+	if (!prop_map) {
+		HashMap<String, PropertyInfo> &built = cache.class_props[p_class_name];
+		List<PropertyInfo> class_props;
+		ClassDB::get_property_list(p_class_name, &class_props, false);
+		for (const PropertyInfo &pi : class_props) {
+			if (!built.has(pi.name)) {
+				built[pi.name] = pi;
+			}
+		}
+		prop_map = &built;
+	}
+	const PropertyInfo *pi = prop_map->getptr(p_prop_name);
+	if (pi) {
+		r_out = *pi;
+		return true;
+	}
+	return false;
+}
+
+} // namespace
+
 Dictionary DaemonResponse::to_dict() const {
 	Dictionary d;
 	d["id"] = id;
 	d["ok"] = ok;
-	d["results"] = results;
+	d["results"] = ProtocolSchema::to_json_compatible(results);
 
 	Array diag_arr;
 	for (int i = 0; i < diagnostics.size(); i++) {
@@ -111,8 +634,16 @@ Dictionary DaemonResponse::to_dict() const {
 	return d;
 }
 
+std::string DaemonResponse::to_utf8_json() const {
+	std::string out;
+	out.reserve(256);
+	append_daemon_response_body(out, *this);
+	return out;
+}
+
 String DaemonResponse::to_json() const {
-	return JSON::stringify(to_dict(), "", false, true);
+	std::string utf8 = to_utf8_json();
+	return String::utf8(utf8.data(), static_cast<int>(utf8.size()));
 }
 
 Dictionary DaemonResponse::to_jsonrpc_dict(const Variant &p_raw_id) const {
@@ -127,8 +658,24 @@ Dictionary DaemonResponse::to_jsonrpc_dict(const Variant &p_raw_id) const {
 	return env;
 }
 
+std::string DaemonResponse::to_jsonrpc_utf8_json(const Variant &p_raw_id) const {
+	std::string out;
+	out.reserve(288);
+	append_json_lit(out, "{\"jsonrpc\":\"2.0\",\"id\":");
+	if (p_raw_id.get_type() != Variant::NIL) {
+		append_json_variant(out, p_raw_id, 0);
+	} else {
+		append_json_string(out, id);
+	}
+	append_json_lit(out, ",\"result\":");
+	append_daemon_response_body(out, *this);
+	out.push_back('}');
+	return out;
+}
+
 String DaemonResponse::to_jsonrpc_json(const Variant &p_raw_id) const {
-	return JSON::stringify(to_jsonrpc_dict(p_raw_id), "", false, true);
+	std::string utf8 = to_jsonrpc_utf8_json(p_raw_id);
+	return String::utf8(utf8.data(), static_cast<int>(utf8.size()));
 }
 
 Error ProtocolSchema::parse_request(const String &p_json_line, DaemonRequest &r_req, AuthoringDiagnostic &r_err) {
@@ -328,122 +875,216 @@ Error ProtocolSchema::parse_request(const String &p_json_line, DaemonRequest &r_
 	return OK;
 }
 
-static bool check_json_schema_value(const Dictionary &p_schema, const Variant &p_val, String &r_reason) {
-	if (p_schema.is_empty()) {
-		return true;
-	}
-	if (p_schema.has("enum")) {
-		Array allowed = p_schema["enum"];
-		bool matched = false;
-		for (int i = 0; i < allowed.size(); i++) {
-			if (allowed[i] == p_val) {
-				matched = true;
-				break;
-			}
-			int64_t a_int = 0, v_int = 0;
-			if (is_json_integer(allowed[i], a_int) && is_json_integer(p_val, v_int) && a_int == v_int) {
-				matched = true;
-				break;
-			}
-		}
-		if (!matched) {
-			r_reason = "Value is not one of the allowed enum values.";
-			return false;
-		}
-	}
-	if (!p_schema.has("type")) {
-		return true;
-	}
-	String t = p_schema["type"];
-	if (t == "string") {
-		if (p_val.get_type() != Variant::STRING) {
-			r_reason = "Expected string.";
-			return false;
-		}
-	} else if (t == "boolean") {
-		if (p_val.get_type() != Variant::BOOL) {
-			r_reason = "Expected boolean.";
-			return false;
-		}
-	} else if (t == "integer") {
-		int64_t iv = 0;
-		if (!is_json_integer(p_val, iv)) {
-			r_reason = "Expected integer.";
-			return false;
-		}
-	} else if (t == "number") {
-		double dv = 0.0;
-		if (!is_json_number(p_val, dv)) {
-			r_reason = "Expected number.";
-			return false;
-		}
-	} else if (t == "array") {
-		if (p_val.get_type() != Variant::ARRAY) {
-			r_reason = "Expected array.";
-			return false;
-		}
-	} else if (t == "object") {
-		if (p_val.get_type() != Variant::DICTIONARY) {
-			r_reason = "Expected object.";
-			return false;
-		}
-	}
-	return true;
+void ProtocolSchema::clear_caches() {
+	ProtocolClassPropertyCacheState &cache = get_protocol_class_prop_cache();
+	MutexLock lock(cache.mutex);
+	cache.class_props.clear();
 }
 
-bool ProtocolSchema::validate_args(const AuthoringCommandSpec &p_spec, const Dictionary &p_args, AuthoringDiagnostic &r_err) {
-	if (p_spec.args_schema.is_empty()) {
-		return true;
-	}
-	Dictionary props = p_spec.args_schema.get("properties", Dictionary());
+void ProtocolSchema::compile_command_schema(const Dictionary &p_args_schema, CompiledCommandSchema &r_out) {
+	r_out.empty = p_args_schema.is_empty();
+	r_out.additional_properties = true;
+	r_out.required_keys.clear();
+	r_out.properties.clear();
 
-	if (p_spec.args_schema.has("required")) {
-		Array req = p_spec.args_schema["required"];
-		for (int i = 0; i < req.size(); i++) {
-			String key = req[i];
-			if (!p_args.has(key) || p_args[key].get_type() == Variant::NIL) {
-				r_err.code = "INVALID_ARGS";
-				r_err.target = vformat("%s.%s", p_spec.cmd, key);
-				r_err.message = vformat("Missing required argument '%s' for command '%s'.", key, p_spec.cmd);
-				r_err.expected_schema = props.has(key) ? Dictionary(props[key]) : p_spec.args_schema;
-				return false;
+	if (r_out.empty) {
+		return;
+	}
+
+	if (p_args_schema.has("additionalProperties")) {
+		r_out.additional_properties = bool(p_args_schema["additionalProperties"]);
+	}
+
+	if (p_args_schema.has("required")) {
+		Variant req_v = p_args_schema["required"];
+		if (req_v.get_type() == Variant::ARRAY) {
+			Array req = req_v;
+			r_out.required_keys.resize(req.size());
+			for (int i = 0; i < req.size(); i++) {
+				r_out.required_keys.write[i] = String(req[i]);
 			}
 		}
 	}
 
-	Array keys = p_args.keys();
-	for (int i = 0; i < keys.size(); i++) {
-		String key = keys[i];
-		if (!props.has(key)) {
-			if (p_spec.args_schema.has("additionalProperties") && !bool(p_spec.args_schema["additionalProperties"])) {
+	if (p_args_schema.has("properties")) {
+		Variant props_v = p_args_schema["properties"];
+		if (props_v.get_type() == Variant::DICTIONARY) {
+			Dictionary props = props_v;
+			const Variant *k = props.next(nullptr);
+			while (k) {
+				const String prop_name = (k->get_type() == Variant::STRING) ? k->operator String() : String(*k);
+				CompiledPropRule rule;
+				const Variant *ps_ptr = props.getptr(*k);
+				if (ps_ptr && ps_ptr->get_type() == Variant::DICTIONARY) {
+					Dictionary ps = *ps_ptr;
+					rule.has_raw_schema = true;
+					rule.raw_schema = ps;
+					if (ps.has("enum")) {
+						rule.has_enum = true;
+						Variant enum_v = ps["enum"];
+						if (enum_v.get_type() == Variant::ARRAY) {
+							Array allowed = enum_v;
+							rule.enum_values.resize(allowed.size());
+							for (int j = 0; j < allowed.size(); j++) {
+								rule.enum_values.write[j] = allowed[j];
+							}
+						}
+					}
+					if (ps.has("type")) {
+						String t = ps["type"];
+						if (t == "string") {
+							rule.type = CompiledPropRule::TYPE_STRING;
+						} else if (t == "boolean") {
+							rule.type = CompiledPropRule::TYPE_BOOLEAN;
+						} else if (t == "integer") {
+							rule.type = CompiledPropRule::TYPE_INTEGER;
+						} else if (t == "number") {
+							rule.type = CompiledPropRule::TYPE_NUMBER;
+						} else if (t == "array") {
+							rule.type = CompiledPropRule::TYPE_ARRAY;
+						} else if (t == "object") {
+							rule.type = CompiledPropRule::TYPE_OBJECT;
+						}
+					}
+				}
+				r_out.properties[prop_name] = rule;
+				k = props.next(k);
+			}
+		}
+	}
+}
+
+static bool validate_args_with_compiled(const AuthoringCommandSpec &p_spec, const CompiledCommandSchema &p_schema, const Dictionary &p_args, AuthoringDiagnostic &r_err) {
+	if (p_schema.empty) {
+		return true;
+	}
+
+	for (int i = 0; i < p_schema.required_keys.size(); i++) {
+		const String &key = p_schema.required_keys[i];
+		const Variant *val_ptr = p_args.getptr(key);
+		if (!val_ptr || val_ptr->get_type() == Variant::NIL) {
+			r_err.code = "INVALID_ARGS";
+			r_err.target = vformat("%s.%s", p_spec.cmd, key);
+			r_err.message = vformat("Missing required argument '%s' for command '%s'.", key, p_spec.cmd);
+			const CompiledPropRule *rule = p_schema.properties.getptr(key);
+			r_err.expected_schema = (rule && rule->has_raw_schema) ? rule->raw_schema : p_spec.args_schema;
+			return false;
+		}
+	}
+
+	const Variant *k = p_args.next(nullptr);
+	while (k) {
+		const String key = (k->get_type() == Variant::STRING) ? k->operator String() : String(*k);
+		const CompiledPropRule *rule = p_schema.properties.getptr(key);
+		if (!rule) {
+			if (!p_schema.additional_properties) {
 				r_err.code = "INVALID_ARGS";
 				r_err.target = vformat("%s.%s", p_spec.cmd, key);
 				r_err.message = vformat("Unknown argument '%s' for command '%s'.", key, p_spec.cmd);
 				r_err.expected_schema = p_spec.args_schema;
 				return false;
 			}
+			k = p_args.next(k);
 			continue;
 		}
-		Variant prop_schema_v = props[key];
-		if (prop_schema_v.get_type() != Variant::DICTIONARY) {
+		if (!rule->has_raw_schema) {
+			k = p_args.next(k);
 			continue;
 		}
-		Dictionary prop_schema = prop_schema_v;
-		Variant val = p_args[key];
-		if (val.get_type() == Variant::NIL) {
+		const Variant *val_ptr = p_args.getptr(*k);
+		if (!val_ptr || val_ptr->get_type() == Variant::NIL) {
+			k = p_args.next(k);
 			continue;
 		}
-		String reason;
-		if (!check_json_schema_value(prop_schema, val, reason)) {
+		const Variant &val = *val_ptr;
+
+		if (rule->has_enum) {
+			bool matched = false;
+			for (int j = 0; j < rule->enum_values.size(); j++) {
+				if (rule->enum_values[j] == val) {
+					matched = true;
+					break;
+				}
+				int64_t a_int = 0, v_int = 0;
+				if (is_json_integer(rule->enum_values[j], a_int) && is_json_integer(val, v_int) && a_int == v_int) {
+					matched = true;
+					break;
+				}
+			}
+			if (!matched) {
+				r_err.code = "INVALID_ARGS";
+				r_err.target = vformat("%s.%s", p_spec.cmd, key);
+				r_err.message = vformat("Invalid argument '%s' for '%s': %s", key, p_spec.cmd, "Value is not one of the allowed enum values.");
+				r_err.expected_schema = rule->raw_schema;
+				return false;
+			}
+		}
+
+		const char *reason = nullptr;
+		switch (rule->type) {
+			case CompiledPropRule::TYPE_ANY:
+				break;
+			case CompiledPropRule::TYPE_STRING:
+				if (val.get_type() != Variant::STRING) {
+					reason = "Expected string.";
+				}
+				break;
+			case CompiledPropRule::TYPE_BOOLEAN:
+				if (val.get_type() != Variant::BOOL) {
+					reason = "Expected boolean.";
+				}
+				break;
+			case CompiledPropRule::TYPE_INTEGER: {
+				int64_t iv = 0;
+				if (!is_json_integer(val, iv)) {
+					reason = "Expected integer.";
+				}
+			} break;
+			case CompiledPropRule::TYPE_NUMBER: {
+				double dv = 0.0;
+				if (!is_json_number(val, dv)) {
+					reason = "Expected number.";
+				}
+			} break;
+			case CompiledPropRule::TYPE_ARRAY:
+				if (val.get_type() != Variant::ARRAY) {
+					reason = "Expected array.";
+				}
+				break;
+			case CompiledPropRule::TYPE_OBJECT:
+				if (val.get_type() != Variant::DICTIONARY) {
+					reason = "Expected object.";
+				}
+				break;
+		}
+		if (reason != nullptr) {
 			r_err.code = "INVALID_ARGS";
 			r_err.target = vformat("%s.%s", p_spec.cmd, key);
 			r_err.message = vformat("Invalid argument '%s' for '%s': %s", key, p_spec.cmd, reason);
-			r_err.expected_schema = prop_schema;
+			r_err.expected_schema = rule->raw_schema;
 			return false;
 		}
+
+		k = p_args.next(k);
 	}
 
 	return true;
+}
+
+bool ProtocolSchema::validate_args(const AuthoringCommandSpec &p_spec, const Dictionary &p_args, AuthoringDiagnostic &r_err, const CompiledCommandSchema *p_compiled) {
+	if (p_compiled) {
+		return validate_args_with_compiled(p_spec, *p_compiled, p_args, r_err);
+	}
+	if (p_spec.args_schema.is_empty()) {
+		return true;
+	}
+	const CompiledCommandSchema *cached = AuthoringServiceRegistry::find_compiled_schema(p_spec.cmd);
+	if (cached) {
+		return validate_args_with_compiled(p_spec, *cached, p_args, r_err);
+	}
+	CompiledCommandSchema adhoc;
+	compile_command_schema(p_spec.args_schema, adhoc);
+	return validate_args_with_compiled(p_spec, adhoc, p_args, r_err);
 }
 
 Array ProtocolSchema::get_diagnostic_codes() {
@@ -1556,8 +2197,22 @@ bool ProtocolSchema::validate_and_convert_property(const StringName &p_class_nam
 	PropertyInfo found_pi;
 	bool found = false;
 
-	// First inspect live instance property list (captures script-exported properties and dynamic properties like shader parameters).
-	if (p_instance) {
+	const bool fast_classdb_first = (p_instance == nullptr) || (p_instance->get_script_instance() == nullptr && !p_prop_name.contains("/"));
+	if (fast_classdb_first) {
+		found = lookup_classdb_property_cached(p_class_name, p_prop_name, found_pi);
+		if (!found && p_instance) {
+			List<PropertyInfo> inst_props;
+			p_instance->get_property_list(&inst_props);
+			for (const PropertyInfo &pi : inst_props) {
+				if (pi.name == p_prop_name) {
+					found_pi = pi;
+					found = true;
+					break;
+				}
+			}
+		}
+	} else {
+		// Inspect live instance property list first (captures script-exported properties and dynamic properties like shader parameters).
 		List<PropertyInfo> inst_props;
 		p_instance->get_property_list(&inst_props);
 		for (const PropertyInfo &pi : inst_props) {
@@ -1567,17 +2222,8 @@ bool ProtocolSchema::validate_and_convert_property(const StringName &p_class_nam
 				break;
 			}
 		}
-	}
-
-	if (!found) {
-		List<PropertyInfo> class_props;
-		ClassDB::get_property_list(p_class_name, &class_props, false);
-		for (const PropertyInfo &pi : class_props) {
-			if (pi.name == p_prop_name) {
-				found_pi = pi;
-				found = true;
-				break;
-			}
+		if (!found) {
+			found = lookup_classdb_property_cached(p_class_name, p_prop_name, found_pi);
 		}
 	}
 
@@ -1773,7 +2419,7 @@ AuthoringOpResult SystemService::execute(const String &p_cmd, const Dictionary &
 			driver = RenderingServer::get_singleton()->get_current_rendering_driver_name();
 		}
 		res["rendering_driver"] = driver;
-		res["command_count"] = AuthoringServiceRegistry::get_all_command_specs().size();
+		res["command_count"] = AuthoringServiceRegistry::get_command_count();
 		return AuthoringOpResult::success(res);
 	}
 

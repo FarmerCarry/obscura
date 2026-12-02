@@ -95,8 +95,13 @@ private:
 		Vector<String> performance_names;
 		Dictionary last_performance_monitors;
 		HashMap<int, String> profiler_signatures;
-		Array last_profile_frames;
-		Array last_visual_frames;
+		static constexpr int MAX_REMOTE_PROFILE_FRAMES = 64;
+		Vector<Dictionary> last_profile_frames;
+		int profile_frames_head = 0;
+		int profile_frames_count = 0;
+		Vector<Dictionary> last_visual_frames;
+		int visual_frames_head = 0;
+		int visual_frames_count = 0;
 		Variant last_eval_result;
 		bool has_eval_result = false;
 	};
@@ -111,7 +116,11 @@ private:
 	uint64_t next_diag_seq = 1;
 	uint64_t next_log_seq = 1;
 	Vector<CapturedDiagnostic> diagnostics_ring;
+	int diag_head = 0;
+	int diag_count = 0;
 	Vector<CapturedLog> logs_ring;
+	int log_head = 0;
+	int log_count = 0;
 	static constexpr int MAX_DIAGNOSTICS_RING = 512;
 	static constexpr int MAX_LOGS_RING = 1024;
 

@@ -17,7 +17,8 @@
 #include "core/io/resource_saver.h"
 #include "core/math/geometry_2d.h"
 #include "core/math/random_number_generator.h"
-#include "core/templates/rb_map.h"
+#include "core/os/os.h"
+#include "core/templates/local_vector.h"
 #include "modules/modules_enabled.gen.h"
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/mesh_instance_2d.h"
@@ -48,9 +49,20 @@
 
 #include <thirdparty/clipper2/include/clipper2/clipper.h>
 
+#include <algorithm>
+
 namespace geom_svc_detail {
 
 constexpr int CLIPPER_PRECISION = 1;
+
+static Dictionary make_geom_timing_dict(uint64_t p_load_usec, uint64_t p_compute_usec, uint64_t p_save_usec, uint64_t p_total_usec) {
+	Dictionary timing;
+	timing["load_usec"] = (int64_t)p_load_usec;
+	timing["compute_usec"] = (int64_t)p_compute_usec;
+	timing["save_usec"] = (int64_t)p_save_usec;
+	timing["total_usec"] = (int64_t)p_total_usec;
+	return timing;
+}
 
 static String to_res_path_safe(const AuthoringContext &p_ctx, const String &p_path) {
 	if (p_path.is_empty()) {
@@ -491,11 +503,13 @@ static AuthoringOpResult create_3d_collisions_for_mesh(
 		const Dictionary &p_args,
 		AuthoringContext &p_ctx,
 		const String &p_mode) {
+	const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 	String scene_path = p_args.get("scene_path", "");
 	String node_path = p_args.get("node_path", "");
 	String placement = p_args.get("placement", "static_body_child");
 	bool save_scene = p_args.get("save_scene", true);
 
+	const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 	ScopedSceneEdit edit(p_ctx);
 	AuthoringOpResult err_res;
 	if (!edit.load(scene_path, err_res)) {
@@ -512,11 +526,13 @@ static AuthoringOpResult create_3d_collisions_for_mesh(
 	if (mesh.is_null()) {
 		return AuthoringOpResult::failure("EMPTY_MESH", node_path, "MeshInstance3D has no Mesh resource assigned.");
 	}
+	const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
 	if (placement == "sibling" && mi == edit.root) {
 		return AuthoringOpResult::failure("INVALID_PLACEMENT", node_path, "Cannot create a collision shape as a sibling of the scene root. Use placement='static_body_child'.");
 	}
 
+	const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 	Vector<Ref<Shape3D>> shapes;
 	String shape_type_name;
 	int stat_count = 0;
@@ -593,12 +609,16 @@ static AuthoringOpResult create_3d_collisions_for_mesh(
 			created_nodes.push_back(String(edit.root->get_path_to(cshape)));
 		}
 	}
+	const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+	uint64_t save_usec = 0;
 	if (save_scene) {
+		const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 		Error serr = edit.save();
 		if (serr != OK) {
 			return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 		}
+		save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 	}
 
 	Dictionary out;
@@ -614,6 +634,7 @@ static AuthoringOpResult create_3d_collisions_for_mesh(
 	} else if (p_mode == "vhacd") {
 		out["hull_count"] = stat_count;
 	}
+	out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 	return AuthoringOpResult::success(out);
 }
 
@@ -974,6 +995,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 	using namespace geom_svc_detail;
 	// ---- 2D Sprite Silhouette Generators ----
 	if (p_cmd == "geom.sprite_to_polygon") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String texture_path = p_args.get("texture_path", "");
@@ -986,6 +1008,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		float alpha_threshold = (float)(double)p_args.get("alpha_threshold", 0.1);
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1007,7 +1030,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		} else {
 			return AuthoringOpResult::failure("INVALID_ARGS", p_cmd, "Provide either 'node_path' (Sprite2D) or 'texture_path'.");
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		SpriteSilhouetteData sil;
 		if (!extract_sprite_silhouette(sprite, standalone_tex, simplification, shrink_pixels, grow_pixels, alpha_threshold, true, false, sil, err_res)) {
 			return err_res;
@@ -1079,12 +1104,16 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		poly_node->set_uv(uvs);
 		poly_node->set_polygon(polygon);
 		poly_node->set_polygons(polys);
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -1092,10 +1121,12 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		out["node_path"] = String(edit.root->get_path_to(poly_node));
 		out["polygon_count"] = sil.computed_outlines.size();
 		out["vertex_count"] = total_points;
+		out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
 	if (p_cmd == "geom.sprite_to_mesh") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String texture_path = p_args.get("texture_path", "");
@@ -1108,6 +1139,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		float alpha_threshold = (float)(double)p_args.get("alpha_threshold", 0.1);
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1129,7 +1161,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		} else {
 			return AuthoringOpResult::failure("INVALID_ARGS", p_cmd, "Provide either 'node_path' (Sprite2D) or 'texture_path'.");
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		SpriteSilhouetteData sil;
 		if (!extract_sprite_silhouette(sprite, standalone_tex, simplification, shrink_pixels, grow_pixels, alpha_threshold, false, true, sil, err_res)) {
 			return err_res;
@@ -1146,14 +1180,18 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		arrays[Mesh::ARRAY_TEX_UV] = sil.mesh_uvs;
 		arrays[Mesh::ARRAY_INDEX] = sil.mesh_indices;
 		mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, Array(), Dictionary(), Mesh::ARRAY_FLAG_USE_2D_VERTICES);
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		if (!output_mesh_path.is_empty()) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			ensure_parent_dir(p_ctx, output_mesh_path);
 			record_file_write(p_ctx, output_mesh_path);
 			Error merr = ResourceSaver::save(mesh, output_mesh_path, ResourceSaver::FLAG_CHANGE_PATH);
 			if (merr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", output_mesh_path, vformat("Failed to save ArrayMesh '%s' (err %d).", output_mesh_path, (int)merr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		MeshInstance2D *mesh_inst = memnew(MeshInstance2D);
@@ -1176,10 +1214,12 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		}
 
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -1188,10 +1228,12 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		out["vertex_count"] = sil.mesh_vertices.size();
 		out["triangle_count"] = sil.mesh_indices.size() / 3;
 		out["mesh_path"] = output_mesh_path;
+		out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
 	if (p_cmd == "geom.sprite_to_collision") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String parent_node_path = p_args.get("parent_node_path", "");
@@ -1202,6 +1244,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		float alpha_threshold = (float)(double)p_args.get("alpha_threshold", 0.1);
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1212,7 +1255,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		if (!sprite) {
 			return AuthoringOpResult::failure("NODE_NOT_FOUND", node_path, vformat("Sprite2D not found at '%s'.", node_path));
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		SpriteSilhouetteData sil;
 		if (!extract_sprite_silhouette(sprite, Ref<Texture2D>(), simplification, shrink_pixels, grow_pixels, alpha_threshold, false, false, sil, err_res)) {
 			return err_res;
@@ -1259,12 +1304,16 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 			}
 			created_nodes.push_back(String(edit.root->get_path_to(cp)));
 		}
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -1272,10 +1321,12 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		out["created_nodes"] = created_nodes;
 		out["polygon_count"] = sil.computed_outlines.size();
 		out["total_vertices"] = total_vertices;
+		out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
 	if (p_cmd == "geom.sprite_to_occluder") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		float simplification = (float)(double)p_args.get("simplification", 2.0);
@@ -1284,6 +1335,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		float alpha_threshold = (float)(double)p_args.get("alpha_threshold", 0.1);
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1294,7 +1346,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		if (!sprite) {
 			return AuthoringOpResult::failure("NODE_NOT_FOUND", node_path, vformat("Sprite2D not found at '%s'.", node_path));
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		SpriteSilhouetteData sil;
 		if (!extract_sprite_silhouette(sprite, Ref<Texture2D>(), simplification, shrink_pixels, grow_pixels, alpha_threshold, false, false, sil, err_res)) {
 			return err_res;
@@ -1324,12 +1378,16 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 			add_2d_sibling_or_child(edit.root, sprite, occ);
 			created_nodes.push_back(String(edit.root->get_path_to(occ)));
 		}
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -1337,6 +1395,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		out["created_nodes"] = created_nodes;
 		out["occluder_count"] = sil.computed_outlines.size();
 		out["total_vertices"] = total_vertices;
+		out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
@@ -1352,6 +1411,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 	}
 
 	if (p_cmd == "geom.mesh_unwrap_uv2") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String mesh_path = to_res_path_safe(p_ctx, p_args.get("mesh_path", ""));
@@ -1364,6 +1424,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 			return AuthoringOpResult::failure("INVALID_ARGS", p_cmd, "Provide either 'scene_path' + 'node_path' or 'mesh_path'.");
 		}
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		MeshInstance3D *mi = nullptr;
 		Ref<Mesh> mesh;
@@ -1388,7 +1449,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		if (mesh.is_null()) {
 			return AuthoringOpResult::failure("EMPTY_MESH", node_path.is_empty() ? mesh_path : node_path, "No valid Mesh resource to unwrap.");
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		Ref<Mesh> result_mesh;
 		Ref<PrimitiveMesh> prim = mesh;
 		if (prim.is_valid() && !convert_primitive) {
@@ -1437,27 +1500,33 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 				uv2_vertex_count += uv2.size();
 			}
 		}
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		String saved_mesh_path = output_mesh_path;
 		if (saved_mesh_path.is_empty() && !mesh_path.is_empty() && scene_path.is_empty()) {
 			saved_mesh_path = mesh_path;
 		}
 		if (!saved_mesh_path.is_empty()) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			ensure_parent_dir(p_ctx, saved_mesh_path);
 			record_file_write(p_ctx, saved_mesh_path);
 			Error merr = ResourceSaver::save(result_mesh, saved_mesh_path, ResourceSaver::FLAG_CHANGE_PATH);
 			if (merr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", saved_mesh_path, vformat("Failed to save unwrapped mesh '%s' (err %d).", saved_mesh_path, (int)merr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		if (mi) {
 			mi->set_mesh(result_mesh);
 			if (save_scene) {
+				const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 				Error serr = edit.save();
 				if (serr != OK) {
 					return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 				}
+				save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 			}
 		}
 
@@ -1474,10 +1543,12 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		out["uv2_vertex_count"] = uv2_vertex_count;
 		out["lightmap_size_hint"] = hint_arr;
 		out["texel_size"] = texel_size;
+		out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
 	if (p_cmd == "geom.mesh_generate_lods") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String mesh_path = to_res_path_safe(p_ctx, p_args.get("mesh_path", ""));
@@ -1489,6 +1560,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 			return AuthoringOpResult::failure("INVALID_ARGS", p_cmd, "Provide either 'scene_path' + 'node_path' or 'mesh_path'.");
 		}
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		MeshInstance3D *mi = nullptr;
 		Ref<Mesh> mesh;
@@ -1509,7 +1581,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		if (mesh.is_null()) {
 			return AuthoringOpResult::failure("EMPTY_MESH", node_path.is_empty() ? mesh_path : node_path, "No valid Mesh resource for LOD generation.");
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		Ref<ImporterMesh> imp = ImporterMesh::from_mesh(mesh);
 		if (imp.is_null()) {
 			return AuthoringOpResult::failure("LOD_FAILED", node_path, "Failed to convert Mesh to ImporterMesh.");
@@ -1527,27 +1601,33 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 			lod_counts.push_back(lods.size());
 			total_lods += lods.size();
 		}
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		String saved_mesh_path = output_mesh_path;
 		if (saved_mesh_path.is_empty() && !mesh_path.is_empty() && scene_path.is_empty()) {
 			saved_mesh_path = mesh_path;
 		}
 		if (!saved_mesh_path.is_empty()) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			ensure_parent_dir(p_ctx, saved_mesh_path);
 			record_file_write(p_ctx, saved_mesh_path);
 			Error merr = ResourceSaver::save(out_mesh, saved_mesh_path, ResourceSaver::FLAG_CHANGE_PATH);
 			if (merr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", saved_mesh_path, vformat("Failed to save mesh '%s' (err %d).", saved_mesh_path, (int)merr));
 			}
+			save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		if (mi) {
 			mi->set_mesh(out_mesh);
 			if (save_scene) {
+				const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 				Error serr = edit.save();
 				if (serr != OK) {
 					return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 				}
+				save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 			}
 		}
 
@@ -1557,16 +1637,19 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		out["surface_count"] = out_mesh->get_surface_count();
 		out["lod_counts"] = lod_counts;
 		out["total_lods"] = total_lods;
+		out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
 	if (p_cmd == "geom.mesh_create_outline") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		float margin = (float)(double)p_args.get("margin", 0.05);
 		String output_name = p_args.get("output_name", "");
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1585,7 +1668,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		if (mesh->get_surface_count() == 1 && mesh->surface_get_primitive_type(0) != Mesh::PRIMITIVE_TRIANGLES) {
 			return AuthoringOpResult::failure("NON_TRIANGLE_SURFACE", node_path, "Mesh primitive type is not PRIMITIVE_TRIANGLES.");
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		Ref<Mesh> outline_mesh = mesh->create_outline(margin);
 		if (outline_mesh.is_null()) {
 			return AuthoringOpResult::failure("OUTLINE_FAILED", node_path, "Mesh::create_outline() returned null.");
@@ -1607,12 +1692,16 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 
 		mi->add_child(outline_node, true);
 		outline_node->set_owner(edit.root);
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -1620,10 +1709,12 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		out["node_path"] = String(edit.root->get_path_to(outline_node));
 		out["surface_count"] = outline_mesh->get_surface_count();
 		out["margin"] = margin;
+		out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
 	if (p_cmd == "geom.multimesh_populate") {
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		String surface_node_path = p_args.get("surface_node_path", "");
@@ -1639,6 +1730,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		uint64_t seed = has_seed ? (uint64_t)(int64_t)p_args["seed"] : 0;
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1672,7 +1764,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		if (source_mesh.is_null()) {
 			return AuthoringOpResult::failure("EMPTY_MESH", node_path, "No source mesh specified (set mesh_node_path, mesh_path, or MultiMesh.mesh).");
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		Transform3D geom_xform = mmi->get_global_transform().affine_inverse() * ss_instance->get_global_transform();
 		Vector<Face3> geometry = ss_instance->get_mesh()->get_faces();
 		if (geometry.is_empty()) {
@@ -1688,16 +1782,20 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 
 		const Face3 *r = geometry.ptr();
 		float area_accum = 0.0f;
-		RBMap<float, int> triangle_area_map;
+		LocalVector<float> area_cdf;
+		LocalVector<int> valid_face_indices;
+		area_cdf.reserve((uint32_t)geometry.size());
+		valid_face_indices.reserve((uint32_t)geometry.size());
 		for (int i = 0; i < geometry.size(); i++) {
 			float area = r[i].get_area();
 			if (area < CMP_EPSILON) {
 				continue;
 			}
-			triangle_area_map[area_accum] = i;
 			area_accum += area;
+			area_cdf.push_back(area_accum);
+			valid_face_indices.push_back(i);
 		}
-		if (triangle_area_map.is_empty() || area_accum <= 0.0f) {
+		if (area_cdf.is_empty() || area_accum <= 0.0f) {
 			return AuthoringOpResult::failure("DEGENERATE_SURFACE", surface_node_path, "Target surface mesh has zero total face area.");
 		}
 
@@ -1706,6 +1804,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		multimesh->set_mesh(source_mesh);
 		multimesh->set_transform_format(MultiMesh::TRANSFORM_3D);
 		multimesh->set_use_colors(false);
+		multimesh->set_use_custom_data(false);
 		multimesh->set_instance_count(amount);
 
 		Transform3D axis_xform;
@@ -1723,13 +1822,19 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 			rng->randomize();
 		}
 
+		PackedFloat32Array instance_buffer;
+		instance_buffer.resize(amount * 12);
+		float *buf_w = instance_buffer.ptrw();
+
+		const float *cdf_begin = area_cdf.ptr();
+		const float *cdf_end = cdf_begin + area_cdf.size();
+		const int *face_idx_ptr = valid_face_indices.ptr();
+
 		for (int i = 0; i < amount; i++) {
 			float areapos = rng->randf_range(0.0f, area_accum);
-			RBMap<float, int>::Iterator E = triangle_area_map.find_closest(areapos);
-			if (!E) {
-				E = triangle_area_map.begin();
-			}
-			const Face3 &face = r[E->value];
+			const float *it = std::lower_bound(cdf_begin, cdf_end, areapos);
+			uint32_t slot = (it == cdf_end) ? (area_cdf.size() - 1) : (uint32_t)(it - cdf_begin);
+			const Face3 &face = r[face_idx_ptr[slot]];
 
 			float u = Math::sqrt(rng->randf());
 			float v = rng->randf();
@@ -1752,16 +1857,34 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 
 			float s = MAX(0.001f, scale_val + rng->randf_range(-scale_random, scale_random));
 			xform.basis.scale(Vector3(s, s, s));
-			multimesh->set_instance_transform(i, xform);
+
+			float *dst = buf_w + (size_t)i * 12;
+			dst[0] = (float)xform.basis.rows[0][0];
+			dst[1] = (float)xform.basis.rows[0][1];
+			dst[2] = (float)xform.basis.rows[0][2];
+			dst[3] = (float)xform.origin.x;
+			dst[4] = (float)xform.basis.rows[1][0];
+			dst[5] = (float)xform.basis.rows[1][1];
+			dst[6] = (float)xform.basis.rows[1][2];
+			dst[7] = (float)xform.origin.y;
+			dst[8] = (float)xform.basis.rows[2][0];
+			dst[9] = (float)xform.basis.rows[2][1];
+			dst[10] = (float)xform.basis.rows[2][2];
+			dst[11] = (float)xform.origin.z;
 		}
 
+		multimesh->set_buffer(instance_buffer);
 		mmi->set_multimesh(multimesh);
+		const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+		uint64_t save_usec = 0;
 		if (save_scene) {
+			const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 			Error serr = edit.save();
 			if (serr != OK) {
 				return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 			}
+			save_usec = OS::get_singleton()->get_ticks_usec() - t_save0;
 		}
 
 		Dictionary out;
@@ -1770,6 +1893,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		out["instance_count"] = amount;
 		out["surface_face_count"] = geometry.size();
 		out["total_surface_area"] = area_accum;
+		out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 		return AuthoringOpResult::success(out);
 	}
 
@@ -1778,11 +1902,13 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 #ifndef MODULE_CSG_ENABLED
 		return AuthoringOpResult::failure("MODULE_DISABLED", p_cmd, "CSG module is disabled in this build.");
 #else
+		const uint64_t t_total0 = OS::get_singleton()->get_ticks_usec();
 		String scene_path = p_args.get("scene_path", "");
 		String node_path = p_args.get("node_path", "");
 		bool add_to_scene = p_args.get("add_to_scene", true);
 		bool save_scene = p_args.get("save_scene", true);
 
+		const uint64_t t_load0 = OS::get_singleton()->get_ticks_usec();
 		ScopedSceneEdit edit(p_ctx);
 		AuthoringOpResult err_res;
 		if (!edit.load(scene_path, err_res)) {
@@ -1797,7 +1923,9 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 		if (!csg->is_root_shape()) {
 			return AuthoringOpResult::failure("NOT_ROOT_CSG", node_path, "CSG baking must target a root CSGShape3D (not nested inside another CSGShape3D).");
 		}
+		const uint64_t load_usec = OS::get_singleton()->get_ticks_usec() - t_load0;
 
+		const uint64_t t_comp0 = OS::get_singleton()->get_ticks_usec();
 		csg->update_shape();
 
 		if (p_cmd == "geom.csg_bake_mesh") {
@@ -1806,19 +1934,23 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 				return AuthoringOpResult::failure("EMPTY_CSG", node_path, "CSGShape3D::bake_static_mesh() produced an empty mesh.");
 			}
 
+			int total_verts = 0;
+			for (int i = 0; i < mesh->get_surface_count(); i++) {
+				total_verts += mesh->surface_get_array_len(i);
+			}
+			const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
+
+			uint64_t save_usec = 0;
 			String output_mesh_path = to_res_path_safe(p_ctx, p_args.get("output_mesh_path", ""));
 			if (!output_mesh_path.is_empty()) {
+				const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 				ensure_parent_dir(p_ctx, output_mesh_path);
 				record_file_write(p_ctx, output_mesh_path);
 				Error merr = ResourceSaver::save(mesh, output_mesh_path, ResourceSaver::FLAG_CHANGE_PATH);
 				if (merr != OK) {
 					return AuthoringOpResult::failure("SAVE_FAILED", output_mesh_path, vformat("Failed to save CSG mesh '%s' (err %d).", output_mesh_path, (int)merr));
 				}
-			}
-
-			int total_verts = 0;
-			for (int i = 0; i < mesh->get_surface_count(); i++) {
-				total_verts += mesh->surface_get_array_len(i);
+				save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 			}
 
 			String created_node_path;
@@ -1837,10 +1969,12 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 				created_node_path = String(edit.root->get_path_to(mi));
 
 				if (save_scene) {
+					const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 					Error serr = edit.save();
 					if (serr != OK) {
 						return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 					}
+					save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 				}
 			}
 
@@ -1850,21 +1984,26 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 			out["mesh_path"] = output_mesh_path;
 			out["surface_count"] = mesh->get_surface_count();
 			out["vertex_count"] = total_verts;
+			out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 			return AuthoringOpResult::success(out);
 		} else {
 			Ref<ConcavePolygonShape3D> shape = csg->bake_collision_shape();
 			if (shape.is_null() || shape->get_faces().is_empty()) {
 				return AuthoringOpResult::failure("EMPTY_CSG", node_path, "CSGShape3D::bake_collision_shape() produced an empty collision shape.");
 			}
+			const uint64_t compute_usec = OS::get_singleton()->get_ticks_usec() - t_comp0;
 
+			uint64_t save_usec = 0;
 			String output_shape_path = to_res_path_safe(p_ctx, p_args.get("output_shape_path", ""));
 			if (!output_shape_path.is_empty()) {
+				const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 				ensure_parent_dir(p_ctx, output_shape_path);
 				record_file_write(p_ctx, output_shape_path);
 				Error merr = ResourceSaver::save(shape, output_shape_path, ResourceSaver::FLAG_CHANGE_PATH);
 				if (merr != OK) {
 					return AuthoringOpResult::failure("SAVE_FAILED", output_shape_path, vformat("Failed to save CSG collision shape '%s' (err %d).", output_shape_path, (int)merr));
 				}
+				save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 			}
 
 			String created_node_path;
@@ -1893,10 +2032,12 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 				created_node_path = String(edit.root->get_path_to(inserted));
 
 				if (save_scene) {
+					const uint64_t t_save0 = OS::get_singleton()->get_ticks_usec();
 					Error serr = edit.save();
 					if (serr != OK) {
 						return AuthoringOpResult::failure("SAVE_FAILED", edit.res_path, vformat("Failed to save scene '%s' (err %d).", edit.res_path, (int)serr));
 					}
+					save_usec += OS::get_singleton()->get_ticks_usec() - t_save0;
 				}
 			}
 
@@ -1905,6 +2046,7 @@ AuthoringOpResult GeometryService::execute(const String &p_cmd, const Dictionary
 			out["node_path"] = created_node_path;
 			out["shape_path"] = output_shape_path;
 			out["face_count"] = shape->get_faces().size() / 3;
+			out["timing_usec"] = make_geom_timing_dict(load_usec, compute_usec, save_usec, OS::get_singleton()->get_ticks_usec() - t_total0);
 			return AuthoringOpResult::success(out);
 		}
 #endif

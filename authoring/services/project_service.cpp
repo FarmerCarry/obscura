@@ -543,10 +543,6 @@ AuthoringOpResult ProjectService::cmd_set_settings(const Dictionary &p_args, Aut
 		return AuthoringOpResult::failure("INVALID_ARGS", "project.set_settings", "Provide 'settings' object or 'key'+'value'.");
 	}
 
-	if (p_ctx.session) {
-		p_ctx.session->transaction().snapshot_project_settings();
-	}
-
 	Array updated;
 	Array keys = to_set.keys();
 	for (int i = 0; i < keys.size(); i++) {
@@ -562,6 +558,9 @@ AuthoringOpResult ProjectService::cmd_set_settings(const Dictionary &p_args, Aut
 					val = converted;
 				}
 			}
+		}
+		if (p_ctx.session) {
+			p_ctx.session->transaction().record_project_setting_key(key);
 		}
 		ps->set_setting(key, val);
 		updated.push_back(key);
@@ -652,15 +651,14 @@ AuthoringOpResult ProjectService::cmd_set_input_map(const Dictionary &p_args, Au
 		}
 	}
 
-	if (p_ctx.session) {
-		p_ctx.session->transaction().snapshot_project_settings();
-	}
-
 	Dictionary action_cfg;
 	action_cfg["deadzone"] = deadzone;
 	action_cfg["events"] = events_arr;
 
 	String setting_key = "input/" + action;
+	if (p_ctx.session) {
+		p_ctx.session->transaction().record_project_setting_key(setting_key);
+	}
 	ps->set_setting(setting_key, action_cfg);
 	Error err = ps->save();
 	if (err != OK) {
@@ -704,11 +702,13 @@ AuthoringOpResult ProjectService::cmd_add_autoload(const Dictionary &p_args, Aut
 	}
 	if (p_ctx.session) {
 		path = p_ctx.session->to_res_path(path);
-		p_ctx.session->transaction().snapshot_project_settings();
 	}
 
 	String value = singleton ? ("*" + path) : path;
 	String key = "autoload/" + name;
+	if (p_ctx.session) {
+		p_ctx.session->transaction().record_project_setting_key(key);
+	}
 	ps->set_setting(key, value);
 	Error err = ps->save();
 	if (err != OK) {

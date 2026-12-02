@@ -10,11 +10,12 @@ Set cells on a GridMap node inside a .tscn declaratively (no manual octant bit-p
 | :--- | :--- | :---: | :--- |
 | `scene_path` | `string` | yes | res:// path to the .tscn scene. |
 | `node_path` | `string` | no | Node path to the GridMap inside the scene (default '.'). |
-| `cells` | `array<object>` | yes | List of 3D cells to place or clear. |
+| `cells` | `array<object>` | no | List of 3D cells to place or clear (optional if 'cells_flat' is provided). |
+| `cells_flat` | `array<integer>` | no | Optional flat packed integer array of 3D cells [x, y, z, item, orientation, ...] (stride 5). |
 | `mesh_library_path` | `string` | no | Optional MeshLibrary .tres path to assign to the GridMap. |
 
 ```json
-{"cmd":"gridmap.set_cells","args":{"scene_path":"res://scenes/main.tscn","cells":[{"pos":[]}]}}
+{"cmd":"gridmap.set_cells","args":{"scene_path":"res://scenes/main.tscn"}}
 ```
 
 ## `gridmap.fill_box` `[mutates_project]`

@@ -9,12 +9,16 @@
 #include "authoring/services/debugger_service.h"
 
 #include "authoring/core/authoring_session.h"
+#include "authoring/daemon/authoring_daemon.h"
 #include "authoring/protocol/protocol_schema.h"
+#include "authoring/services/sim_capture_service.h"
+#include "core/config/project_settings.h"
 #include "core/debugger/debugger_marshalls.h"
 #include "core/debugger/remote_debugger.h"
 #include "core/debugger/remote_debugger_peer.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
@@ -31,6 +35,75 @@
 #include "servers/rendering/rendering_server.h"
 
 #include <cstdio>
+#include <cstring>
+
+#ifdef WINDOWS_ENABLED
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <psapi.h>
+#ifdef ERROR
+#undef ERROR
+#endif
+#ifdef DELETE
+#undef DELETE
+#endif
+#ifdef INTERFACE
+#undef INTERFACE
+#endif
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
+namespace {
+
+static void _query_process_rss_bytes(int64_t &r_rss_bytes, int64_t &r_peak_rss_bytes) {
+	r_rss_bytes = 0;
+	r_peak_rss_bytes = 0;
+#ifdef WINDOWS_ENABLED
+	PROCESS_MEMORY_COUNTERS pmc;
+	std::memset(&pmc, 0, sizeof(pmc));
+	pmc.cb = sizeof(pmc);
+	if (::GetProcessMemoryInfo(::GetCurrentProcess(), &pmc, sizeof(pmc))) {
+		r_rss_bytes = static_cast<int64_t>(pmc.WorkingSetSize);
+		r_peak_rss_bytes = static_cast<int64_t>(pmc.PeakWorkingSetSize);
+	}
+#else
+	if (FILE *f = std::fopen("/proc/self/statm", "r")) {
+		unsigned long long size_pages = 0;
+		unsigned long long rss_pages = 0;
+		if (std::fscanf(f, "%llu %llu", &size_pages, &rss_pages) == 2) {
+			long page_size = ::sysconf(_SC_PAGESIZE);
+			if (page_size > 0) {
+				r_rss_bytes = static_cast<int64_t>(rss_pages) * static_cast<int64_t>(page_size);
+			}
+		}
+		std::fclose(f);
+	}
+	struct rusage ru;
+	std::memset(&ru, 0, sizeof(ru));
+	if (::getrusage(RUSAGE_SELF, &ru) == 0) {
+#ifdef __APPLE__
+		r_peak_rss_bytes = static_cast<int64_t>(ru.ru_maxrss);
+#else
+		r_peak_rss_bytes = static_cast<int64_t>(ru.ru_maxrss) * 1024;
+#endif
+		if (r_rss_bytes <= 0) {
+			r_rss_bytes = r_peak_rss_bytes;
+		}
+	}
+#endif
+}
+
+} // namespace
 
 DebuggerService *DebuggerService::singleton = nullptr;
 
@@ -435,19 +508,33 @@ void DebuggerService::_record_in_process_log(const String &p_text, bool p_err) {
 void DebuggerService::_push_diagnostic_locked(const CapturedDiagnostic &p_diag) {
 	CapturedDiagnostic copy = p_diag;
 	copy.seq = next_diag_seq++;
-	if (diagnostics_ring.size() >= MAX_DIAGNOSTICS_RING) {
-		diagnostics_ring.remove_at(0);
+	if (diagnostics_ring.size() < MAX_DIAGNOSTICS_RING) {
+		diagnostics_ring.resize(MAX_DIAGNOSTICS_RING);
 	}
-	diagnostics_ring.push_back(copy);
+	if (diag_count < MAX_DIAGNOSTICS_RING) {
+		int idx = (diag_head + diag_count) % MAX_DIAGNOSTICS_RING;
+		diagnostics_ring.write[idx] = copy;
+		diag_count++;
+	} else {
+		diagnostics_ring.write[diag_head] = copy;
+		diag_head = (diag_head + 1) % MAX_DIAGNOSTICS_RING;
+	}
 }
 
 void DebuggerService::_push_log_locked(const CapturedLog &p_log) {
 	CapturedLog copy = p_log;
 	copy.seq = next_log_seq++;
-	if (logs_ring.size() >= MAX_LOGS_RING) {
-		logs_ring.remove_at(0);
+	if (logs_ring.size() < MAX_LOGS_RING) {
+		logs_ring.resize(MAX_LOGS_RING);
 	}
-	logs_ring.push_back(copy);
+	if (log_count < MAX_LOGS_RING) {
+		int idx = (log_head + log_count) % MAX_LOGS_RING;
+		logs_ring.write[idx] = copy;
+		log_count++;
+	} else {
+		logs_ring.write[log_head] = copy;
+		log_head = (log_head + 1) % MAX_LOGS_RING;
+	}
 }
 
 uint64_t DebuggerService::get_current_diagnostic_seq() const {
@@ -458,8 +545,8 @@ uint64_t DebuggerService::get_current_diagnostic_seq() const {
 Vector<DebuggerService::CapturedDiagnostic> DebuggerService::get_diagnostics_since(uint64_t p_since_seq, bool p_include_warnings, const String &p_source_filter) const {
 	Vector<CapturedDiagnostic> out;
 	MutexLock lock(capture_mutex);
-	for (int i = 0; i < diagnostics_ring.size(); i++) {
-		const CapturedDiagnostic &d = diagnostics_ring[i];
+	for (int i = 0; i < diag_count; i++) {
+		const CapturedDiagnostic &d = diagnostics_ring[(diag_head + i) % MAX_DIAGNOSTICS_RING];
 		if (d.seq <= p_since_seq) {
 			continue;
 		}
@@ -477,7 +564,11 @@ Vector<DebuggerService::CapturedDiagnostic> DebuggerService::get_diagnostics_sin
 void DebuggerService::clear_captured_data() {
 	MutexLock lock(capture_mutex);
 	diagnostics_ring.clear();
+	diag_head = 0;
+	diag_count = 0;
 	logs_ring.clear();
+	log_head = 0;
+	log_count = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -690,10 +781,17 @@ void DebuggerService::_handle_remote_message(RemoteSession &p_session, const Str
 			}
 			fd["script_functions"] = script_funcs;
 
-			if (p_session.last_profile_frames.size() >= 64) {
-				p_session.last_profile_frames.remove_at(0);
+			if (p_session.last_profile_frames.size() < RemoteSession::MAX_REMOTE_PROFILE_FRAMES) {
+				p_session.last_profile_frames.resize(RemoteSession::MAX_REMOTE_PROFILE_FRAMES);
 			}
-			p_session.last_profile_frames.push_back(fd);
+			if (p_session.profile_frames_count < RemoteSession::MAX_REMOTE_PROFILE_FRAMES) {
+				int idx = (p_session.profile_frames_head + p_session.profile_frames_count) % RemoteSession::MAX_REMOTE_PROFILE_FRAMES;
+				p_session.last_profile_frames.write[idx] = fd;
+				p_session.profile_frames_count++;
+			} else {
+				p_session.last_profile_frames.write[p_session.profile_frames_head] = fd;
+				p_session.profile_frames_head = (p_session.profile_frames_head + 1) % RemoteSession::MAX_REMOTE_PROFILE_FRAMES;
+			}
 			event["profile_frame"] = fd;
 		}
 	} else if (p_msg == "visual:profile_frame") {
@@ -710,10 +808,17 @@ void DebuggerService::_handle_remote_message(RemoteSession &p_session, const Str
 				areas.push_back(ad);
 			}
 			vf["areas"] = areas;
-			if (p_session.last_visual_frames.size() >= 64) {
-				p_session.last_visual_frames.remove_at(0);
+			if (p_session.last_visual_frames.size() < RemoteSession::MAX_REMOTE_PROFILE_FRAMES) {
+				p_session.last_visual_frames.resize(RemoteSession::MAX_REMOTE_PROFILE_FRAMES);
 			}
-			p_session.last_visual_frames.push_back(vf);
+			if (p_session.visual_frames_count < RemoteSession::MAX_REMOTE_PROFILE_FRAMES) {
+				int idx = (p_session.visual_frames_head + p_session.visual_frames_count) % RemoteSession::MAX_REMOTE_PROFILE_FRAMES;
+				p_session.last_visual_frames.write[idx] = vf;
+				p_session.visual_frames_count++;
+			} else {
+				p_session.last_visual_frames.write[p_session.visual_frames_head] = vf;
+				p_session.visual_frames_head = (p_session.visual_frames_head + 1) % RemoteSession::MAX_REMOTE_PROFILE_FRAMES;
+			}
 			event["visual_frame"] = vf;
 		}
 	} else if (p_msg == "servers:memory_usage") {
@@ -873,6 +978,10 @@ Vector<AuthoringCommandSpec> DebuggerService::get_command_specs() const {
 		s.summary = "Read live engine Performance monitors (FPS, frame/physics time, memory, objects, draw calls, physics counts).";
 		Dictionary props;
 		props["include_custom"] = boolean_prop("Include custom Performance monitors (default true).");
+		props["include_daemon"] = boolean_prop("Include AuthoringDaemon telemetry counters and per-command latency stats (default true).");
+		props["reset_daemon_stats"] = boolean_prop("Reset AuthoringDaemon telemetry counters after snapshotting (default false).");
+		props["export_trace_path"] = string_prop("Optional output path (res:// or absolute) to export merged Chrome Trace / Perfetto JSON.");
+		props["clear_trace"] = boolean_prop("Clear daemon and sim Chrome Trace rings after export (default false).");
 		s.args_schema = object(props);
 		s.result_schema = object();
 		specs.push_back(s);
@@ -1164,8 +1273,11 @@ AuthoringOpResult DebuggerService::_cmd_poll(const Dictionary &p_args, Authoring
 		if (!sess.last_stack_dump.is_empty()) {
 			latest_stack = sess.last_stack_dump;
 		}
-		if (!sess.last_profile_frames.is_empty()) {
-			latest_profiles = sess.last_profile_frames;
+		if (sess.profile_frames_count > 0) {
+			latest_profiles.clear();
+			for (int k = 0; k < sess.profile_frames_count; k++) {
+				latest_profiles.push_back(sess.last_profile_frames[(sess.profile_frames_head + k) % RemoteSession::MAX_REMOTE_PROFILE_FRAMES]);
+			}
 		}
 		if (!sess.last_scene_tree.is_empty()) {
 			latest_tree = sess.last_scene_tree;
@@ -1229,11 +1341,12 @@ AuthoringOpResult DebuggerService::_cmd_get_diagnostics(const Dictionary &p_args
 	if (include_logs) {
 		Array logs_arr;
 		MutexLock lock(capture_mutex);
-		for (int i = 0; i < logs_ring.size(); i++) {
-			if (source_filter != "all" && logs_ring[i].source != source_filter) {
+		for (int i = 0; i < log_count; i++) {
+			const CapturedLog &entry = logs_ring[(log_head + i) % MAX_LOGS_RING];
+			if (source_filter != "all" && entry.source != source_filter) {
 				continue;
 			}
-			logs_arr.push_back(logs_ring[i].to_dict());
+			logs_arr.push_back(entry.to_dict());
 		}
 		res["logs"] = logs_arr;
 	}
@@ -1268,8 +1381,8 @@ AuthoringOpResult DebuggerService::_cmd_get_stack_trace(const Dictionary &p_args
 	// 2. Most recent captured in-process diagnostic with a stack trace.
 	if (frames_arr.is_empty() && (source == "auto" || source == "in_process")) {
 		MutexLock lock(capture_mutex);
-		for (int i = diagnostics_ring.size() - 1; i >= 0; i--) {
-			const CapturedDiagnostic &d = diagnostics_ring[i];
+		for (int i = diag_count - 1; i >= 0; i--) {
+			const CapturedDiagnostic &d = diagnostics_ring[(diag_head + i) % MAX_DIAGNOSTICS_RING];
 			if (d.source == "in_process" && !d.stack_trace.is_empty()) {
 				resolved_source = "in_process_captured";
 				last_error_message = d.message;
@@ -1298,8 +1411,8 @@ AuthoringOpResult DebuggerService::_cmd_get_stack_trace(const Dictionary &p_args
 		}
 		if (frames_arr.is_empty()) {
 			MutexLock lock(capture_mutex);
-			for (int i = diagnostics_ring.size() - 1; i >= 0; i--) {
-				const CapturedDiagnostic &d = diagnostics_ring[i];
+			for (int i = diag_count - 1; i >= 0; i--) {
+				const CapturedDiagnostic &d = diagnostics_ring[(diag_head + i) % MAX_DIAGNOSTICS_RING];
 				if (d.source == "remote" && !d.stack_trace.is_empty()) {
 					resolved_source = "remote_captured";
 					last_error_message = d.message;
@@ -1331,6 +1444,10 @@ AuthoringOpResult DebuggerService::_cmd_get_metrics(const Dictionary &p_args, Au
 	}
 
 	bool include_custom = bool(p_args.get("include_custom", true));
+	bool include_daemon = bool(p_args.get("include_daemon", true));
+	bool reset_daemon_stats = bool(p_args.get("reset_daemon_stats", false));
+	String export_trace_path = String(p_args.get("export_trace_path", String())).strip_edges();
+	bool clear_trace = bool(p_args.get("clear_trace", false));
 
 	Dictionary monitors;
 	for (int i = 0; i < Performance::MONITOR_MAX; i++) {
@@ -1344,14 +1461,25 @@ AuthoringOpResult DebuggerService::_cmd_get_metrics(const Dictionary &p_args, Au
 	time_group["process"] = perf->get_monitor(Performance::TIME_PROCESS);
 	time_group["physics_process"] = perf->get_monitor(Performance::TIME_PHYSICS_PROCESS);
 	time_group["navigation_process"] = perf->get_monitor(Performance::TIME_NAVIGATION_PROCESS);
+	time_group["daemon_loop_bypassed"] = (AuthoringDaemon::get_singleton() && AuthoringDaemon::get_singleton()->is_active());
+	time_group["uptime_msec"] = OS::get_singleton() ? (int64_t)OS::get_singleton()->get_ticks_msec() : (int64_t)0;
+
+	double static_bytes_d = perf->get_monitor(Performance::MEMORY_STATIC);
+	int64_t proc_rss = 0;
+	int64_t proc_peak_rss = 0;
+	_query_process_rss_bytes(proc_rss, proc_peak_rss);
+	int64_t untracked_rss = MAX((int64_t)0, proc_rss - (int64_t)static_bytes_d);
 
 	Dictionary mem_group;
-	mem_group["static_bytes"] = perf->get_monitor(Performance::MEMORY_STATIC);
+	mem_group["static_bytes"] = static_bytes_d;
 	mem_group["static_max_bytes"] = perf->get_monitor(Performance::MEMORY_STATIC_MAX);
 	mem_group["message_buffer_max_bytes"] = perf->get_monitor(Performance::MEMORY_MESSAGE_BUFFER_MAX);
 	mem_group["video_mem_bytes"] = perf->get_monitor(Performance::RENDER_VIDEO_MEM_USED);
 	mem_group["texture_mem_bytes"] = perf->get_monitor(Performance::RENDER_TEXTURE_MEM_USED);
 	mem_group["buffer_mem_bytes"] = perf->get_monitor(Performance::RENDER_BUFFER_MEM_USED);
+	mem_group["process_rss_bytes"] = proc_rss;
+	mem_group["process_peak_rss_bytes"] = proc_peak_rss;
+	mem_group["untracked_rss_bytes"] = untracked_rss;
 
 	Dictionary obj_group;
 	obj_group["object_count"] = (int64_t)perf->get_monitor(Performance::OBJECT_COUNT);
@@ -1386,6 +1514,10 @@ AuthoringOpResult DebuggerService::_cmd_get_metrics(const Dictionary &p_args, Au
 	res["physics_2d"] = phys2d_group;
 	res["physics_3d"] = phys3d_group;
 	res["monitors"] = monitors;
+	res["sim"] = SimCaptureService::get_telemetry_snapshot();
+	if (include_daemon) {
+		res["daemon"] = AuthoringDaemon::get_singleton() ? AuthoringDaemon::get_singleton()->get_telemetry_dict(reset_daemon_stats) : Dictionary();
+	}
 
 	if (include_custom) {
 		Dictionary custom;
@@ -1395,6 +1527,48 @@ AuthoringOpResult DebuggerService::_cmd_get_metrics(const Dictionary &p_args, Au
 			custom[String(cn)] = _safe_variant_to_json(perf->get_custom_monitor(cn));
 		}
 		res["custom_monitors"] = custom;
+	}
+
+	if (!export_trace_path.is_empty()) {
+		String resolved_trace_path = export_trace_path;
+		if (resolved_trace_path.begins_with("res://") && p_ctx.session) {
+			resolved_trace_path = p_ctx.session->resolve_path(resolved_trace_path);
+		} else if ((resolved_trace_path.begins_with("res://") || resolved_trace_path.begins_with("user://")) && ProjectSettings::get_singleton()) {
+			resolved_trace_path = ProjectSettings::get_singleton()->globalize_path(resolved_trace_path);
+		}
+		resolved_trace_path = resolved_trace_path.simplify_path();
+		String parent_dir = resolved_trace_path.get_base_dir();
+		if (!parent_dir.is_empty() && !DirAccess::dir_exists_absolute(parent_dir)) {
+			DirAccess::make_dir_recursive_absolute(parent_dir);
+		}
+
+		Array merged_events;
+		if (AuthoringDaemon::get_singleton()) {
+			Array daemon_events = AuthoringDaemon::get_singleton()->get_trace_events(clear_trace);
+			for (int i = 0; i < daemon_events.size(); i++) {
+				merged_events.push_back(daemon_events[i]);
+			}
+		}
+		Array sim_events = SimCaptureService::get_trace_events(clear_trace);
+		for (int i = 0; i < sim_events.size(); i++) {
+			merged_events.push_back(sim_events[i]);
+		}
+
+		Dictionary trace_doc;
+		trace_doc["traceEvents"] = merged_events;
+		trace_doc["displayTimeUnit"] = "ms";
+		String trace_json = JSON::stringify(trace_doc, "", false, true);
+
+		Error ferr = OK;
+		Ref<FileAccess> tf = FileAccess::open(resolved_trace_path, FileAccess::WRITE, &ferr);
+		if (ferr != OK || tf.is_null()) {
+			return AuthoringOpResult::failure("TRACE_EXPORT_FAILED", resolved_trace_path, vformat("Failed to write Chrome Trace JSON to '%s' (err=%d).", resolved_trace_path, (int)ferr));
+		}
+		tf->store_string(trace_json);
+		tf->close();
+
+		res["trace_export_path"] = resolved_trace_path;
+		res["trace_exported_events"] = merged_events.size();
 	}
 
 	return AuthoringOpResult::success(res);

@@ -15,7 +15,9 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -45,6 +47,7 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -114,10 +117,11 @@ static std::string trim_ascii(const std::string &p_s) {
 // Reads one line ending in '\n' from a FILE* stream. Returns false on EOF before any bytes read.
 static bool read_file_line(FILE *p_stream, std::string &r_line) {
 	r_line.clear();
-	int ch = 0;
-	while ((ch = std::fgetc(p_stream)) != EOF) {
-		r_line.push_back(static_cast<char>(ch));
-		if (ch == '\n') {
+	char chunk[4096];
+	while (std::fgets(chunk, sizeof(chunk), p_stream) != nullptr) {
+		size_t len = std::strlen(chunk);
+		r_line.append(chunk, len);
+		if (len > 0 && chunk[len - 1] == '\n') {
 			return true;
 		}
 	}
@@ -383,6 +387,14 @@ void AuthoringDaemon::socket_accept_loop() {
 		}
 		intptr_t client_fd = static_cast<intptr_t>(client);
 #endif
+		if (!is_unix_socket) {
+			int nodelay = 1;
+#ifdef WINDOWS_ENABLED
+			::setsockopt(static_cast<SOCKET>(client_fd), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char *>(&nodelay), sizeof(nodelay));
+#else
+			::setsockopt(static_cast<int>(client_fd), IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+#endif
+		}
 		// Handle client connection sequentially on io_thread (or could spawn detached thread;
 		// sequential per connection avoids unbounded thread growth while keeping client sessions clean).
 		handle_socket_client(client_fd);
@@ -562,6 +574,45 @@ bool AuthoringDaemon::start_socket_server() {
 	return true;
 }
 
+void AuthoringDaemon::record_trace_event(const String &p_name, const String &p_cat, uint64_t p_ts, uint64_t p_dur, const String &p_req_id, int p_op_index, bool p_ok) {
+	OS *os = OS::get_singleton();
+	int64_t pid = os ? int64_t(os->get_process_id()) : 0;
+	int64_t tid = int64_t(Thread::get_caller_id());
+	trace_ring.push(p_name, p_cat, p_ts, p_dur, pid, tid, p_req_id, p_op_index, p_ok);
+}
+
+Array AuthoringDaemon::get_trace_events(bool p_clear) {
+	Array out;
+	if (trace_ring.count > 0) {
+		int start = (trace_ring.count == TraceRing::CAPACITY) ? trace_ring.head : 0;
+		for (int i = 0; i < trace_ring.count; i++) {
+			const TraceEvent &e = trace_ring.events[(start + i) % TraceRing::CAPACITY];
+			Dictionary ev;
+			ev["name"] = e.name;
+			ev["cat"] = e.cat;
+			ev["ph"] = "X";
+			ev["ts"] = int64_t(e.ts);
+			ev["dur"] = int64_t(e.dur);
+			ev["pid"] = e.pid;
+			ev["tid"] = e.tid;
+			Dictionary args;
+			if (!e.req_id.is_empty()) {
+				args["request_id"] = e.req_id;
+			}
+			if (e.op_index >= 0) {
+				args["op_index"] = e.op_index;
+			}
+			args["ok"] = e.ok;
+			ev["args"] = args;
+			out.push_back(ev);
+		}
+	}
+	if (p_clear) {
+		trace_ring.clear();
+	}
+	return out;
+}
+
 DaemonResponse AuthoringDaemon::execute_request(const DaemonRequest &p_req) {
 	DaemonResponse resp;
 	resp.id = p_req.id;
@@ -576,9 +627,29 @@ DaemonResponse AuthoringDaemon::execute_request(const DaemonRequest &p_req) {
 		session.transaction().begin();
 	}
 
+	OS *os = OS::get_singleton();
+
 	for (int i = 0; i < p_req.ops.size(); i++) {
 		const DaemonOp &op = p_req.ops[i];
 		ctx.current_op_index = i;
+		ctx.reuse_open_scene_in_place = false;
+		ctx.defer_scene_save = false;
+		if (p_req.atomic && op.cmd == "scene.patch") {
+			ctx.reuse_open_scene_in_place = true;
+			bool save_cur = bool(op.args.get("save", true));
+			if (save_cur && i + 1 < p_req.ops.size() && p_req.ops[i + 1].cmd == "scene.patch") {
+				const Dictionary &next_args = p_req.ops[i + 1].args;
+				bool save_next = bool(next_args.get("save", true));
+				String cur_path = String(op.args.get("path", ""));
+				String next_path = String(next_args.get("path", ""));
+				if (save_next && !cur_path.is_empty() && session.to_res_path(cur_path) == session.to_res_path(next_path)) {
+					ctx.defer_scene_save = true;
+				}
+			}
+		}
+
+		uint64_t op_t0 = os ? os->get_ticks_usec() : 0;
+		telemetry.ops_total++;
 
 		// Built-in daemon shutdown command (for graceful warm socket teardown).
 		if (op.cmd == "system.shutdown") {
@@ -586,11 +657,16 @@ DaemonResponse AuthoringDaemon::execute_request(const DaemonRequest &p_req) {
 			Dictionary res_d;
 			res_d["shutting_down"] = true;
 			resp.results.push_back(res_d);
+			uint64_t op_dt = os ? (os->get_ticks_usec() - op_t0) : 0;
+			telemetry.per_command[op.cmd].record(op_dt, true);
+			record_trace_event(op.cmd, "command", op_t0, op_dt, p_req.id, i, true);
 			continue;
 		}
 
-		AuthoringService *svc = AuthoringServiceRegistry::find_service_for_command(op.cmd);
-		if (!svc) {
+		AuthoringService *svc = nullptr;
+		const AuthoringCommandSpec *spec = nullptr;
+		const CompiledCommandSchema *compiled = nullptr;
+		if (!AuthoringServiceRegistry::resolve_command(op.cmd, &svc, &spec, &compiled) || !svc) {
 			AuthoringDiagnostic diag;
 			diag.op_index = i;
 			diag.code = "UNKNOWN_COMMAND";
@@ -599,20 +675,27 @@ DaemonResponse AuthoringDaemon::execute_request(const DaemonRequest &p_req) {
 			resp.diagnostics.push_back(diag);
 			resp.results.push_back(Variant());
 			resp.ok = false;
+			uint64_t op_dt = os ? (os->get_ticks_usec() - op_t0) : 0;
+			telemetry.errors_total++;
+			telemetry.per_command[op.cmd].record(op_dt, false);
+			record_trace_event(op.cmd, "command", op_t0, op_dt, p_req.id, i, false);
 			if (p_req.atomic) {
 				break;
 			}
 			continue;
 		}
 
-		AuthoringCommandSpec spec;
-		if (AuthoringServiceRegistry::find_command_spec(op.cmd, spec)) {
+		if (spec) {
 			AuthoringDiagnostic arg_err;
-			if (!ProtocolSchema::validate_args(spec, op.args, arg_err)) {
+			if (!ProtocolSchema::validate_args(*spec, op.args, arg_err, compiled)) {
 				arg_err.op_index = i;
 				resp.diagnostics.push_back(arg_err);
 				resp.results.push_back(Variant());
 				resp.ok = false;
+				uint64_t op_dt = os ? (os->get_ticks_usec() - op_t0) : 0;
+				telemetry.errors_total++;
+				telemetry.per_command[op.cmd].record(op_dt, false);
+				record_trace_event(op.cmd, "command", op_t0, op_dt, p_req.id, i, false);
 				if (p_req.atomic) {
 					break;
 				}
@@ -631,7 +714,14 @@ DaemonResponse AuthoringDaemon::execute_request(const DaemonRequest &p_req) {
 		for (int a = 0; a < op_res.artifacts.size(); a++) {
 			resp.artifacts.push_back(op_res.artifacts[a]);
 		}
-		resp.results.push_back(ProtocolSchema::to_json_compatible(op_res.result));
+		resp.results.push_back(op_res.result);
+
+		uint64_t op_dt = os ? (os->get_ticks_usec() - op_t0) : 0;
+		if (!op_res.ok) {
+			telemetry.errors_total++;
+		}
+		telemetry.per_command[op.cmd].record(op_dt, op_res.ok);
+		record_trace_event(op.cmd, "command", op_t0, op_dt, p_req.id, i, op_res.ok);
 
 		if (!op_res.ok) {
 			resp.ok = false;
@@ -645,32 +735,124 @@ DaemonResponse AuthoringDaemon::execute_request(const DaemonRequest &p_req) {
 		if (resp.ok) {
 			session.transaction().commit();
 		} else {
+			uint64_t rb_t0 = os ? os->get_ticks_usec() : 0;
 			session.transaction().rollback();
 			session.close_all_scenes();
+			uint64_t rb_dt = os ? (os->get_ticks_usec() - rb_t0) : 0;
+			telemetry.rollbacks_total++;
+			telemetry.rollback_usec_total += rb_dt;
+			record_trace_event("transaction.rollback", "transaction", rb_t0, rb_dt, p_req.id, -1, false);
 		}
 	}
 
 	return resp;
 }
 
+Dictionary AuthoringDaemon::get_telemetry_dict(bool p_reset) {
+	Dictionary d;
+	const char *mode_str = "none";
+	switch (mode) {
+		case MODE_STDIO:
+			mode_str = "stdio";
+			break;
+		case MODE_SOCKET:
+			mode_str = "socket";
+			break;
+		case MODE_EXEC:
+			mode_str = "exec";
+			break;
+		case MODE_EXEC_FILE:
+			mode_str = "exec_file";
+			break;
+		default:
+			break;
+	}
+	d["mode"] = mode_str;
+	d["requests_total"] = (int64_t)telemetry.requests_total;
+	d["ops_total"] = (int64_t)telemetry.ops_total;
+	d["errors_total"] = (int64_t)telemetry.errors_total;
+	d["rollbacks_total"] = (int64_t)telemetry.rollbacks_total;
+	d["parse_usec_total"] = (int64_t)telemetry.parse_usec_total;
+	d["exec_usec_total"] = (int64_t)telemetry.exec_usec_total;
+	d["serialize_usec_total"] = (int64_t)telemetry.serialize_usec_total;
+	d["rollback_usec_total"] = (int64_t)telemetry.rollback_usec_total;
+
+	Dictionary cmds_dict;
+	for (const KeyValue<String, CmdPerfStats> &kv : telemetry.per_command) {
+		const CmdPerfStats &st = kv.value;
+		Dictionary cd;
+		cd["count"] = (int64_t)st.count;
+		cd["errors"] = (int64_t)st.errors;
+		cd["total_usec"] = (int64_t)st.total_usec;
+		cd["min_usec"] = (st.count > 0 && st.min_usec != UINT64_MAX) ? (int64_t)st.min_usec : (int64_t)0;
+		cd["max_usec"] = (int64_t)st.max_usec;
+		cd["last_usec"] = (int64_t)st.last_usec;
+		cd["avg_usec"] = (st.count > 0) ? (double(st.total_usec) / double(st.count)) : 0.0;
+
+		int64_t p50 = 0;
+		int64_t p95 = 0;
+		if (st.sample_count > 0) {
+			uint64_t sorted[CmdPerfStats::SAMPLE_CAP];
+			for (int i = 0; i < st.sample_count; i++) {
+				sorted[i] = st.samples[i];
+			}
+			std::sort(sorted, sorted + st.sample_count);
+			int idx50 = (st.sample_count - 1) * 50 / 100;
+			int idx95 = (st.sample_count - 1) * 95 / 100;
+			p50 = (int64_t)sorted[idx50];
+			p95 = (int64_t)sorted[idx95];
+		}
+		cd["p50_usec"] = p50;
+		cd["p95_usec"] = p95;
+		cmds_dict[kv.key] = cd;
+	}
+	d["by_command"] = cmds_dict;
+
+	if (p_reset) {
+		telemetry.requests_total = 0;
+		telemetry.ops_total = 0;
+		telemetry.errors_total = 0;
+		telemetry.rollbacks_total = 0;
+		telemetry.parse_usec_total = 0;
+		telemetry.exec_usec_total = 0;
+		telemetry.serialize_usec_total = 0;
+		telemetry.rollback_usec_total = 0;
+		telemetry.per_command.clear();
+	}
+	return d;
+}
+
 bool AuthoringDaemon::process_raw_message(const IncomingMessage &p_msg) {
+	OS *os = OS::get_singleton();
+	telemetry.requests_total++;
+
+	uint64_t parse_t0 = os ? os->get_ticks_usec() : 0;
 	String json_str = String::utf8(p_msg.payload.data(), static_cast<int>(p_msg.payload.size()));
 	DaemonRequest req;
 	AuthoringDiagnostic parse_err;
 	Error err = ProtocolSchema::parse_request(json_str, req, parse_err);
+	uint64_t parse_dt = os ? (os->get_ticks_usec() - parse_t0) : 0;
+	telemetry.parse_usec_total += parse_dt;
+	record_trace_event("request.parse", "protocol", parse_t0, parse_dt, req.id, -1, err == OK);
 
 	DaemonResponse resp;
 	if (err != OK) {
 		resp.id = req.id;
 		resp.ok = false;
 		resp.diagnostics.push_back(parse_err);
+		telemetry.errors_total++;
 	} else {
+		uint64_t exec_t0 = os ? os->get_ticks_usec() : 0;
 		resp = execute_request(req);
+		uint64_t exec_dt = os ? (os->get_ticks_usec() - exec_t0) : 0;
+		telemetry.exec_usec_total += exec_dt;
 	}
 
-	String out_json = req.is_jsonrpc ? resp.to_jsonrpc_json(req.raw_id) : resp.to_json();
-	CharString utf8 = out_json.utf8();
-	std::string out_bytes(utf8.get_data(), static_cast<size_t>(utf8.length()));
+	uint64_t ser_t0 = os ? os->get_ticks_usec() : 0;
+	std::string out_bytes = req.is_jsonrpc ? resp.to_jsonrpc_utf8_json(req.raw_id) : resp.to_utf8_json();
+	uint64_t ser_dt = os ? (os->get_ticks_usec() - ser_t0) : 0;
+	telemetry.serialize_usec_total += ser_dt;
+	record_trace_event("response.serialize", "protocol", ser_t0, ser_dt, req.id, -1, resp.ok);
 
 	if (p_msg.client_socket >= 0) {
 		write_socket_response(p_msg.client_socket, out_bytes, p_msg.content_length_framed);
@@ -770,8 +952,7 @@ bool AuthoringDaemon::step_iteration() {
 				diag.target = exec_file_path;
 				diag.message = vformat("Exec file '%s' not found.", exec_file_path);
 				resp.diagnostics.push_back(diag);
-				CharString utf8 = resp.to_json().utf8();
-				write_stdio_response(std::string(utf8.get_data(), static_cast<size_t>(utf8.length())), false);
+				write_stdio_response(resp.to_utf8_json(), false);
 				exit_code = 1;
 				OS::get_singleton()->set_exit_code(exit_code);
 				return true;
@@ -849,7 +1030,7 @@ void AuthoringDaemon::shutdown() {
 
 	if (io_thread.joinable()) {
 		if (mode == MODE_STDIO && !stdin_eof.load()) {
-			// stdin reader may be blocked in fgetc() when shutdown was triggered internally.
+			// stdin reader may be blocked in fgets() when shutdown was triggered internally.
 			io_thread.detach();
 		} else {
 			io_thread.join();
@@ -858,5 +1039,7 @@ void AuthoringDaemon::shutdown() {
 
 	remove_discovery_file();
 	session.reset();
+	telemetry.per_command.clear();
+	trace_ring.clear();
 	initialized = false;
 }

@@ -509,10 +509,32 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 	bool save_after = p_args.has("save") ? bool(p_args["save"]) : true;
 	Array ops = p_args.get("ops", Array());
 
-	// Always load a fresh working copy from disk (or pack current open scene) so failed sub-ops leave zero dirty state.
+	// In atomic batches, reuse open scenes in place (rollback closes all open scenes and restores disk bytes).
+	// In non-atomic mode, load a fresh working copy so failed sub-ops leave zero dirty state.
 	Node *root = nullptr;
+	bool owns_root = true;
 	Node *existing_open = p_ctx.session ? p_ctx.session->get_open_scene(path) : nullptr;
-	if (existing_open && p_ctx.session->is_scene_dirty(path)) {
+	if (p_ctx.reuse_open_scene_in_place && existing_open) {
+		root = existing_open;
+		owns_root = false;
+		if (p_ctx.session) {
+			p_ctx.session->transaction().record_file_mutation(path);
+			p_ctx.session->transaction().record_resource_cache_touch(path);
+		}
+	} else if (p_ctx.reuse_open_scene_in_place) {
+		if (!ResourceLoader::exists(path)) {
+			return AuthoringOpResult::failure("SCENE_NOT_FOUND", path, vformat("Scene '%s' not found.", path));
+		}
+		if (p_ctx.session) {
+			p_ctx.session->transaction().record_file_mutation(path);
+			p_ctx.session->transaction().record_resource_cache_touch(path);
+		}
+		Ref<PackedScene> packed = ResourceLoader::load(path, "PackedScene", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		if (packed.is_null()) {
+			return AuthoringOpResult::failure("SCENE_NOT_FOUND", path, vformat("Failed to load scene '%s'.", path));
+		}
+		root = packed->instantiate(PackedScene::GEN_EDIT_STATE_MAIN);
+	} else if (existing_open && p_ctx.session->is_scene_dirty(path)) {
 		Ref<PackedScene> tmp;
 		tmp.instantiate();
 		tmp->pack(existing_open);
@@ -531,16 +553,23 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 		return AuthoringOpResult::failure("INTERNAL_ERROR", path, vformat("Failed to instantiate scene '%s'.", path));
 	}
 
+	auto cleanup_root = [&]() {
+		if (owns_root && root) {
+			memdelete(root);
+			root = nullptr;
+		}
+	};
+
 	Array applied;
 	for (int i = 0; i < ops.size(); i++) {
 		if (ops[i].get_type() != Variant::DICTIONARY) {
-			memdelete(root);
+			cleanup_root();
 			return AuthoringOpResult::failure("INVALID_ARGS", vformat("ops[%d]", i), "Each scene.patch op must be an object.");
 		}
 		Dictionary op = ops[i];
 		String kind = op.has("op") ? String(op["op"]) : String(op.get("action", ""));
 		if (kind.is_empty()) {
-			memdelete(root);
+			cleanup_root();
 			return AuthoringOpResult::failure("INVALID_ARGS", vformat("ops[%d].op", i), "Patch op missing 'op' name.");
 		}
 
@@ -549,16 +578,16 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			String node_class = op.has("class") ? String(op["class"]) : String(op.get("type", ""));
 			String node_name = op.get("name", "");
 			if (node_class.is_empty()) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", vformat("ops[%d].class", i), "add_node requires 'class'.");
 			}
 			if (!ClassDB::class_exists(StringName(node_class)) || !ClassDB::can_instantiate(StringName(node_class))) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("UNKNOWN_CLASS", node_class, vformat("Unknown or non-instantiable Node class '%s'.", node_class));
 			}
 			Node *parent = resolve_node(root, parent_path);
 			if (!parent) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", parent_path, vformat("Parent node '%s' not found.", parent_path));
 			}
 			Variant inst = ClassDB::instantiate(StringName(node_class));
@@ -568,7 +597,7 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 				if (raw) {
 					memdelete(raw);
 				}
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", node_class, vformat("Class '%s' is not a Node subclass.", node_class));
 			}
 			if (!node_name.is_empty()) {
@@ -581,7 +610,7 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 				Variant scr_val;
 				AuthoringDiagnostic err;
 				if (!ProtocolSchema::validate_and_convert_property(child->get_class_name(), "script", op["script"], scr_val, err, child)) {
-					memdelete(root);
+					cleanup_root();
 					return AuthoringOpResult::failure(err.code, err.target, err.message, err.expected_schema);
 				}
 				child->set_script(scr_val);
@@ -594,7 +623,7 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 					Variant converted;
 					AuthoringDiagnostic err;
 					if (!ProtocolSchema::validate_and_convert_property(child->get_class_name(), pname, props[pname], converted, err, child)) {
-						memdelete(root);
+						cleanup_root();
 						return AuthoringOpResult::failure(err.code, err.target, err.message, err.expected_schema);
 					}
 					child->set(StringName(pname), converted);
@@ -616,13 +645,13 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			String parent_path = op.get("parent", ".");
 			String scene_path = op.has("scene") ? String(op["scene"]) : String(op.get("scene_path", ""));
 			if (scene_path.is_empty()) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", vformat("ops[%d].scene", i), "instantiate_scene requires 'scene' path.");
 			}
 			if (scene_path.begins_with("uid://")) {
 				ResourceUID::ID uid = ResourceUID::get_singleton()->text_to_id(scene_path);
 				if (uid == ResourceUID::INVALID_ID || !ResourceUID::get_singleton()->has_id(uid)) {
-					memdelete(root);
+					cleanup_root();
 					return AuthoringOpResult::failure("MISSING_UID", scene_path, vformat("Unresolved scene UID '%s'.", scene_path));
 				}
 				scene_path = ResourceUID::get_singleton()->get_id_path(uid);
@@ -631,17 +660,17 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			}
 			Node *parent = resolve_node(root, parent_path);
 			if (!parent) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", parent_path, vformat("Parent node '%s' not found.", parent_path));
 			}
 			Ref<PackedScene> child_packed = ResourceLoader::load(scene_path, "PackedScene");
 			if (child_packed.is_null()) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("SCENE_NOT_FOUND", scene_path, vformat("Failed to load child scene '%s'.", scene_path));
 			}
 			Node *inst = child_packed->instantiate(PackedScene::GEN_EDIT_STATE_INSTANCE);
 			if (!inst) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INTERNAL_ERROR", scene_path, vformat("Failed to instantiate child scene '%s'.", scene_path));
 			}
 			String node_name = op.get("name", "");
@@ -659,7 +688,7 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 					Variant converted;
 					AuthoringDiagnostic err;
 					if (!ProtocolSchema::validate_and_convert_property(inst->get_class_name(), pname, props[pname], converted, err, inst)) {
-						memdelete(root);
+						cleanup_root();
 						return AuthoringOpResult::failure(err.code, err.target, err.message, err.expected_schema);
 					}
 					inst->set(StringName(pname), converted);
@@ -676,11 +705,11 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			String node_path = op.has("node") ? String(op["node"]) : String(op.get("path", ""));
 			Node *target = resolve_node(root, node_path);
 			if (!target) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", node_path, vformat("Node '%s' not found.", node_path));
 			}
 			if (target == root) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", node_path, "Cannot remove root node of scene.");
 			}
 			if (target->get_parent()) {
@@ -697,16 +726,16 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			String new_parent_path = op.has("new_parent") ? String(op["new_parent"]) : String(op.get("parent", ""));
 			Node *target = resolve_node(root, node_path);
 			if (!target || target == root) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", node_path, vformat("Node '%s' not found or is root.", node_path));
 			}
 			Node *new_parent = resolve_node(root, new_parent_path);
 			if (!new_parent) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", new_parent_path, vformat("New parent '%s' not found.", new_parent_path));
 			}
 			if (target == new_parent || target->is_ancestor_of(new_parent)) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", new_parent_path, "Cannot reparent a node under itself or its descendant.");
 			}
 			if (target->get_parent()) {
@@ -723,11 +752,11 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			String node_path = op.has("node") ? String(op["node"]) : String(op.get("path", "."));
 			Node *target = resolve_node(root, node_path);
 			if (!target) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", node_path, vformat("Node '%s' not found.", node_path));
 			}
 			if (!op.has("properties") || op["properties"].get_type() != Variant::DICTIONARY) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", vformat("ops[%d].properties", i), "set_properties requires 'properties' object.");
 			}
 			Dictionary props = op["properties"];
@@ -738,7 +767,7 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 				Variant scr_val;
 				AuthoringDiagnostic err;
 				if (!ProtocolSchema::validate_and_convert_property(target->get_class_name(), "script", props["script"], scr_val, err, target)) {
-					memdelete(root);
+					cleanup_root();
 					return AuthoringOpResult::failure(err.code, err.target, err.message, err.expected_schema);
 				}
 				target->set_script(scr_val);
@@ -752,7 +781,7 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 				Variant converted;
 				AuthoringDiagnostic err;
 				if (!ProtocolSchema::validate_and_convert_property(target->get_class_name(), pname, props[pname], converted, err, target)) {
-					memdelete(root);
+					cleanup_root();
 					return AuthoringOpResult::failure(err.code, err.target, err.message, err.expected_schema);
 				}
 				target->set(StringName(pname), converted);
@@ -770,21 +799,21 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			String sig = op.get("signal", "");
 			String method = op.get("method", "");
 			if (sig.is_empty() || method.is_empty()) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", vformat("ops[%d]", i), "connect_signal requires 'signal' and 'method'.");
 			}
 			Node *from_node = resolve_node(root, from_path);
 			Node *to_node = resolve_node(root, to_path);
 			if (!from_node) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", from_path, vformat("Source node '%s' not found.", from_path));
 			}
 			if (!to_node) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", to_path, vformat("Target node '%s' not found.", to_path));
 			}
 			if (!from_node->has_signal(StringName(sig))) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", sig, vformat("Node '%s' (%s) has no signal '%s'.", from_path, from_node->get_class(), sig));
 			}
 			uint32_t flags = Object::CONNECT_PERSIST | uint32_t(int64_t(op.get("flags", 0)));
@@ -792,7 +821,7 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			if (!from_node->is_connected(StringName(sig), cb)) {
 				Error cerr = from_node->connect(StringName(sig), cb, flags);
 				if (cerr != OK) {
-					memdelete(root);
+					cleanup_root();
 					return AuthoringOpResult::failure("INTERNAL_ERROR", sig, vformat("Failed to connect signal '%s' (err %d).", sig, int(cerr)));
 				}
 			}
@@ -812,11 +841,11 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			Node *from_node = resolve_node(root, from_path);
 			Node *to_node = resolve_node(root, to_path);
 			if (!from_node) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", from_path, vformat("Source node '%s' not found.", from_path));
 			}
 			if (!to_node) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", to_path, vformat("Target node '%s' not found.", to_path));
 			}
 			Callable cb(to_node, StringName(method));
@@ -832,12 +861,12 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			String node_path = op.has("node") ? String(op["node"]) : String(op.get("path", "."));
 			String group = op.get("group", "");
 			if (group.is_empty()) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("INVALID_ARGS", vformat("ops[%d].group", i), "add_to_group requires 'group'.");
 			}
 			Node *target = resolve_node(root, node_path);
 			if (!target) {
-				memdelete(root);
+				cleanup_root();
 				return AuthoringOpResult::failure("NODE_NOT_FOUND", node_path, vformat("Node '%s' not found.", node_path));
 			}
 			bool persistent = op.has("persistent") ? bool(op["persistent"]) : true;
@@ -849,24 +878,25 @@ AuthoringOpResult SceneService::cmd_scene_patch(const Dictionary &p_args, Author
 			applied.push_back(info);
 
 		} else {
-			memdelete(root);
+			cleanup_root();
 			return AuthoringOpResult::failure("INVALID_ARGS", kind, vformat("Unknown scene.patch op '%s'.", kind));
 		}
 	}
 
-	if (save_after) {
+	if (save_after && !p_ctx.defer_scene_save) {
 		String save_err_msg;
 		Error err = save_scene_node(root, path, p_ctx, save_err_msg);
 		if (err != OK) {
-			memdelete(root);
+			cleanup_root();
 			return AuthoringOpResult::failure("IO_ERROR", path, save_err_msg);
 		}
 	}
 
 	if (p_ctx.session) {
-		p_ctx.session->set_open_scene(path, root, !save_after);
+		const bool mark_dirty = (!save_after) || p_ctx.defer_scene_save;
+		p_ctx.session->set_open_scene(path, root, mark_dirty);
 	} else {
-		memdelete(root);
+		cleanup_root();
 	}
 
 	Dictionary res;

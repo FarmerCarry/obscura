@@ -95,6 +95,7 @@ struct ServiceRegistryState {
 	Vector<AuthoringService *> services;
 	HashMap<String, AuthoringService *> cmd_map;
 	HashMap<String, AuthoringCommandSpec> spec_map;
+	HashMap<String, CompiledCommandSchema> compiled_map;
 	HashMap<String, AuthoringService *> domain_map;
 };
 
@@ -123,6 +124,7 @@ void AuthoringServiceRegistry::register_service(AuthoringService *p_service) {
 		for (int i = 0; i < old_specs.size(); i++) {
 			reg.cmd_map.erase(old_specs[i].cmd);
 			reg.spec_map.erase(old_specs[i].cmd);
+			reg.compiled_map.erase(old_specs[i].cmd);
 		}
 		reg.services.erase(existing);
 		existing->shutdown();
@@ -136,6 +138,7 @@ void AuthoringServiceRegistry::register_service(AuthoringService *p_service) {
 	for (int i = 0; i < specs.size(); i++) {
 		reg.cmd_map[specs[i].cmd] = p_service;
 		reg.spec_map[specs[i].cmd] = specs[i];
+		ProtocolSchema::compile_command_schema(specs[i].args_schema, reg.compiled_map[specs[i].cmd]);
 	}
 }
 
@@ -176,6 +179,60 @@ bool AuthoringServiceRegistry::find_command_spec(const String &p_cmd, AuthoringC
 	return true;
 }
 
+bool AuthoringServiceRegistry::resolve_command(const String &p_cmd, AuthoringService **r_service, const AuthoringCommandSpec **r_spec, const CompiledCommandSchema **r_compiled) {
+	if (r_service) {
+		*r_service = nullptr;
+	}
+	if (r_spec) {
+		*r_spec = nullptr;
+	}
+	if (r_compiled) {
+		*r_compiled = nullptr;
+	}
+	ServiceRegistryState &reg = get_registry();
+	MutexLock lock(reg.mutex);
+	AuthoringService *found_svc = nullptr;
+	AuthoringService **svc = reg.cmd_map.getptr(p_cmd);
+	if (svc) {
+		found_svc = *svc;
+	} else {
+		// Fallback: match by domain prefix before first '.'
+		int dot = p_cmd.find_char('.');
+		if (dot > 0) {
+			String domain = p_cmd.substr(0, dot);
+			AuthoringService **dsvc = reg.domain_map.getptr(domain);
+			if (dsvc) {
+				found_svc = *dsvc;
+			}
+		}
+	}
+	if (!found_svc) {
+		return false;
+	}
+	if (r_service) {
+		*r_service = found_svc;
+	}
+	if (r_spec) {
+		*r_spec = reg.spec_map.getptr(p_cmd);
+	}
+	if (r_compiled) {
+		*r_compiled = reg.compiled_map.getptr(p_cmd);
+	}
+	return true;
+}
+
+const CompiledCommandSchema *AuthoringServiceRegistry::find_compiled_schema(const String &p_cmd) {
+	ServiceRegistryState &reg = get_registry();
+	MutexLock lock(reg.mutex);
+	return reg.compiled_map.getptr(p_cmd);
+}
+
+int AuthoringServiceRegistry::get_command_count() {
+	ServiceRegistryState &reg = get_registry();
+	MutexLock lock(reg.mutex);
+	return int(reg.spec_map.size());
+}
+
 Vector<AuthoringCommandSpec> AuthoringServiceRegistry::get_all_command_specs() {
 	ServiceRegistryState &reg = get_registry();
 	MutexLock lock(reg.mutex);
@@ -196,19 +253,23 @@ Vector<AuthoringService *> AuthoringServiceRegistry::get_services() {
 }
 
 void AuthoringServiceRegistry::clear() {
-	ServiceRegistryState &reg = get_registry();
-	MutexLock lock(reg.mutex);
-	for (int i = reg.services.size() - 1; i >= 0; i--) {
-		AuthoringService *svc = reg.services[i];
-		if (svc) {
-			svc->shutdown();
-			memdelete(svc);
+	{
+		ServiceRegistryState &reg = get_registry();
+		MutexLock lock(reg.mutex);
+		for (int i = reg.services.size() - 1; i >= 0; i--) {
+			AuthoringService *svc = reg.services[i];
+			if (svc) {
+				svc->shutdown();
+				memdelete(svc);
+			}
 		}
+		reg.services.clear();
+		reg.cmd_map.clear();
+		reg.spec_map.clear();
+		reg.compiled_map.clear();
+		reg.domain_map.clear();
 	}
-	reg.services.clear();
-	reg.cmd_map.clear();
-	reg.spec_map.clear();
-	reg.domain_map.clear();
+	ProtocolSchema::clear_caches();
 }
 
 namespace AuthoringSchema {

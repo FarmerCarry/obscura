@@ -8,6 +8,8 @@
 
 #include "authoring_session.h"
 
+#include "authoring/services/filesystem_service.h"
+
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -15,6 +17,40 @@
 #include "core/io/resource_uid.h"
 #include "core/os/memory.h"
 #include "scene/main/node.h"
+
+static bool stream_copy_file_chunked(const String &p_src_path, const String &p_dst_path) {
+	Error err = OK;
+	Ref<FileAccess> fr = FileAccess::open(p_src_path, FileAccess::READ, &err);
+	if (err != OK || fr.is_null()) {
+		return false;
+	}
+	String dst_dir = p_dst_path.get_base_dir();
+	if (!dst_dir.is_empty() && !DirAccess::dir_exists_absolute(dst_dir)) {
+		DirAccess::make_dir_recursive_absolute(dst_dir);
+	}
+	Ref<FileAccess> fw = FileAccess::open(p_dst_path, FileAccess::WRITE, &err);
+	if (err != OK || fw.is_null()) {
+		return false;
+	}
+	uint8_t buf[AuthoringTransaction::STREAM_COPY_CHUNK_BYTES];
+	while (true) {
+		uint64_t got = fr->get_buffer(buf, sizeof(buf));
+		if (got == 0) {
+			break;
+		}
+		if (!fw->store_buffer(buf, got)) {
+			fw->close();
+			fr->close();
+			return false;
+		}
+		if (got < sizeof(buf)) {
+			break;
+		}
+	}
+	fw->close();
+	fr->close();
+	return true;
+}
 
 String AuthoringTransaction::normalize_abs_path(const String &p_path) const {
 	if (p_path.is_empty()) {
@@ -37,34 +73,107 @@ String AuthoringTransaction::normalize_abs_path(const String &p_path) const {
 	return path.simplify_path();
 }
 
+String AuthoringTransaction::get_undo_staging_dir() const {
+	String root = project_root;
+	if (root.is_empty() && ProjectSettings::get_singleton()) {
+		root = ProjectSettings::get_singleton()->get_resource_path().replace_char('\\', '/').simplify_path();
+	}
+	if (root.is_empty()) {
+		return String();
+	}
+	return root.path_join(".godot/.txn_undo").simplify_path();
+}
+
+void AuthoringTransaction::snapshot_project_file_once() {
+	if (project_file_snapshotted) {
+		return;
+	}
+	project_file_snapshotted = true;
+	if (!project_root.is_empty()) {
+		record_file_mutation(project_root.path_join("project.godot"));
+	} else if (ProjectSettings::get_singleton()) {
+		record_file_mutation("res://project.godot");
+	}
+}
+
+void AuthoringTransaction::cleanup_disk_snapshots(bool p_check_default_dir) {
+	for (const KeyValue<String, FileSnapshot> &E : file_snapshots) {
+		if (!E.value.disk_backup_path.is_empty() && FileAccess::exists(E.value.disk_backup_path)) {
+			DirAccess::remove_absolute(E.value.disk_backup_path);
+		}
+	}
+
+	String dir_to_clean = active_undo_dir;
+	if (dir_to_clean.is_empty() && p_check_default_dir) {
+		dir_to_clean = get_undo_staging_dir();
+	}
+
+	if (!dir_to_clean.is_empty() && DirAccess::dir_exists_absolute(dir_to_clean)) {
+		Ref<DirAccess> da = DirAccess::open(dir_to_clean);
+		if (da.is_valid()) {
+			da->set_include_navigational(false);
+			da->set_include_hidden(true);
+			da->list_dir_begin();
+			Vector<String> files_to_delete;
+			while (true) {
+				String item = da->get_next();
+				if (item.is_empty()) {
+					break;
+				}
+				if (!da->current_is_dir()) {
+					files_to_delete.push_back(dir_to_clean.path_join(item));
+				}
+			}
+			da->list_dir_end();
+			for (const String &f : files_to_delete) {
+				DirAccess::remove_absolute(f);
+			}
+		}
+		DirAccess::remove_absolute(dir_to_clean);
+	}
+
+	active_undo_dir = String();
+	next_disk_snapshot_id = 0;
+}
+
 void AuthoringTransaction::begin() {
+	cleanup_disk_snapshots(false);
 	active = true;
 	snapshotted_order.clear();
 	file_snapshots.clear();
 	created_dirs.clear();
 	created_dirs_set.clear();
 	touched_resources.clear();
+	project_file_snapshotted = false;
 	project_settings_snapshotted = false;
 	project_settings_values.clear();
+	project_setting_deltas.clear();
 	uid_cache_snapshotted = false;
 	uid_cache_entries.clear();
 }
 
 void AuthoringTransaction::commit() {
+	cleanup_disk_snapshots(false);
 	active = false;
 	snapshotted_order.clear();
 	file_snapshots.clear();
 	created_dirs.clear();
 	created_dirs_set.clear();
 	touched_resources.clear();
+	project_file_snapshotted = false;
 	project_settings_snapshotted = false;
 	project_settings_values.clear();
+	project_setting_deltas.clear();
 	uid_cache_snapshotted = false;
 	uid_cache_entries.clear();
 }
 
 void AuthoringTransaction::record_file_mutation(const String &p_path) {
-	if (!active || p_path.is_empty()) {
+	if (p_path.is_empty()) {
+		return;
+	}
+	FileSystemService::notify_path_mutated(p_path.begins_with("res://") ? p_path : normalize_abs_path(p_path));
+	if (!active) {
 		return;
 	}
 	String abs = normalize_abs_path(p_path);
@@ -80,9 +189,37 @@ void AuthoringTransaction::record_file_mutation(const String &p_path) {
 		Ref<FileAccess> f = FileAccess::open(abs, FileAccess::READ, &err);
 		if (err == OK && f.is_valid()) {
 			uint64_t len = f->get_length();
-			snap.original_bytes.resize(len);
-			if (len > 0) {
-				f->get_buffer(snap.original_bytes.ptrw(), len);
+			if (len <= INLINE_SNAPSHOT_MAX_BYTES) {
+				snap.original_bytes.resize(len);
+				if (len > 0) {
+					f->get_buffer(snap.original_bytes.ptrw(), len);
+				}
+			} else {
+				f->close();
+				f.unref();
+				String undo_dir = get_undo_staging_dir();
+				bool staged_ok = false;
+				if (!undo_dir.is_empty()) {
+					if (!DirAccess::dir_exists_absolute(undo_dir)) {
+						DirAccess::make_dir_recursive_absolute(undo_dir);
+					}
+					next_disk_snapshot_id++;
+					String backup_path = undo_dir.path_join("snap_" + uitos(next_disk_snapshot_id) + ".bin");
+					if (stream_copy_file_chunked(abs, backup_path)) {
+						snap.disk_backup_path = backup_path;
+						active_undo_dir = undo_dir;
+						staged_ok = true;
+					}
+				}
+				if (!staged_ok) {
+					Ref<FileAccess> f2 = FileAccess::open(abs, FileAccess::READ, &err);
+					if (err == OK && f2.is_valid()) {
+						snap.original_bytes.resize(len);
+						if (len > 0) {
+							f2->get_buffer(snap.original_bytes.ptrw(), len);
+						}
+					}
+				}
 			}
 		}
 	} else {
@@ -115,6 +252,29 @@ void AuthoringTransaction::record_dir_creation(const String &p_path) {
 	}
 }
 
+void AuthoringTransaction::record_project_setting_key(const String &p_key) {
+	if (!active || p_key.is_empty()) {
+		return;
+	}
+	snapshot_project_file_once();
+
+	// If a full snapshot was already taken before this mutation, or this key was
+	// already recorded earlier in the transaction, nothing further is needed.
+	if (project_settings_snapshotted || project_setting_deltas.has(p_key)) {
+		return;
+	}
+
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	if (ps) {
+		ProjectSettingUndoEntry entry;
+		entry.existed_before = ps->has_setting(p_key);
+		if (entry.existed_before) {
+			entry.old_value = ps->get_setting(p_key);
+		}
+		project_setting_deltas[p_key] = entry;
+	}
+}
+
 void AuthoringTransaction::snapshot_project_settings() {
 	if (!active || project_settings_snapshotted) {
 		return;
@@ -122,11 +282,7 @@ void AuthoringTransaction::snapshot_project_settings() {
 	project_settings_snapshotted = true;
 
 	// Snapshot project.godot file on disk.
-	if (!project_root.is_empty()) {
-		record_file_mutation(project_root.path_join("project.godot"));
-	} else if (ProjectSettings::get_singleton()) {
-		record_file_mutation("res://project.godot");
-	}
+	snapshot_project_file_once();
 
 	// Snapshot in-memory ProjectSettings values.
 	ProjectSettings *ps = ProjectSettings::get_singleton();
@@ -173,23 +329,28 @@ void AuthoringTransaction::rollback() {
 			continue;
 		}
 		if (snap->existed) {
-			String parent_dir = abs.get_base_dir();
-			if (!parent_dir.is_empty() && !DirAccess::dir_exists_absolute(parent_dir)) {
-				DirAccess::make_dir_recursive_absolute(parent_dir);
-			}
-			Error err = OK;
-			Ref<FileAccess> f = FileAccess::open(abs, FileAccess::WRITE, &err);
-			if (err == OK && f.is_valid()) {
-				if (!snap->original_bytes.is_empty()) {
-					f->store_buffer(snap->original_bytes.ptr(), snap->original_bytes.size());
+			if (!snap->disk_backup_path.is_empty() && FileAccess::exists(snap->disk_backup_path)) {
+				stream_copy_file_chunked(snap->disk_backup_path, abs);
+			} else {
+				String parent_dir = abs.get_base_dir();
+				if (!parent_dir.is_empty() && !DirAccess::dir_exists_absolute(parent_dir)) {
+					DirAccess::make_dir_recursive_absolute(parent_dir);
 				}
-				f->close();
+				Error err = OK;
+				Ref<FileAccess> f = FileAccess::open(abs, FileAccess::WRITE, &err);
+				if (err == OK && f.is_valid()) {
+					if (!snap->original_bytes.is_empty()) {
+						f->store_buffer(snap->original_bytes.ptr(), snap->original_bytes.size());
+					}
+					f->close();
+				}
 			}
 		} else {
 			if (FileAccess::exists(abs)) {
 				DirAccess::remove_absolute(abs);
 			}
 		}
+		FileSystemService::notify_path_mutated(abs);
 	}
 
 	// 2. Remove newly created directories in reverse order (only if empty).
@@ -199,19 +360,31 @@ void AuthoringTransaction::rollback() {
 			DirAccess::remove_absolute(abs_dir);
 		}
 	}
+	if (!created_dirs.is_empty() || uid_cache_snapshotted) {
+		FileSystemService::notify_all_dirty();
+	}
 
-	// 3. Restore in-memory ProjectSettings if snapshotted.
-	if (project_settings_snapshotted && ProjectSettings::get_singleton()) {
+	// 3. Restore in-memory ProjectSettings (full snapshot fallback + per-key CoW deltas).
+	if ((project_settings_snapshotted || !project_setting_deltas.is_empty()) && ProjectSettings::get_singleton()) {
 		ProjectSettings *ps = ProjectSettings::get_singleton();
-		List<PropertyInfo> current_props;
-		ps->get_property_list(&current_props);
-		for (const PropertyInfo &pi : current_props) {
-			if ((pi.usage & PROPERTY_USAGE_STORAGE) && !project_settings_values.has(pi.name)) {
-				ps->clear(pi.name);
+		if (project_settings_snapshotted) {
+			List<PropertyInfo> current_props;
+			ps->get_property_list(&current_props);
+			for (const PropertyInfo &pi : current_props) {
+				if ((pi.usage & PROPERTY_USAGE_STORAGE) && !project_settings_values.has(pi.name)) {
+					ps->clear(pi.name);
+				}
+			}
+			for (const KeyValue<String, Variant> &E : project_settings_values) {
+				ps->set_setting(E.key, E.value);
 			}
 		}
-		for (const KeyValue<String, Variant> &E : project_settings_values) {
-			ps->set_setting(E.key, E.value);
+		for (const KeyValue<String, ProjectSettingUndoEntry> &E : project_setting_deltas) {
+			if (E.value.existed_before) {
+				ps->set_setting(E.key, E.value.old_value);
+			} else {
+				ps->clear(E.key);
+			}
 		}
 	}
 
@@ -397,5 +570,6 @@ void AuthoringSession::reset() {
 	if (txn.is_active()) {
 		txn.rollback();
 	}
+	txn.cleanup_disk_snapshots(true);
 	close_all_scenes();
 }
